@@ -1,0 +1,322 @@
+"""Pipeline orchestrator: advance cards through L1–L5 until a human gate."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any
+
+from layered_review_agent.config import AgentConfig
+from layered_review_agent.db.repository import CardRepository
+from layered_review_agent.git_source.diff import DiffSummary, collect_diff
+from layered_review_agent.llm.client import LlmClient, build_llm
+from layered_review_agent.pipeline.deep_path import build_attention_packet
+from layered_review_agent.pipeline.gate import run_gate
+from layered_review_agent.pipeline.intent import IntentResult, run_intent
+from layered_review_agent.pipeline.knowledge import build_author_quiz, record_decision
+from layered_review_agent.pipeline.mech_scan import run_mech_scan
+from layered_review_agent.pipeline.risk import classify_risk
+from layered_review_agent.state import machine as st
+
+
+@dataclass
+class Orchestrator:
+    repo: CardRepository
+    config: AgentConfig
+    llm: LlmClient | None = None
+
+    def __post_init__(self) -> None:
+        if self.llm is None:
+            self.llm = build_llm(self.config.llm)
+
+    def import_card(
+        self,
+        *,
+        repo_path: str,
+        mode: str = "branch",
+        base_ref: str | None = None,
+        head_ref: str = "HEAD",
+        acceptance_criteria: str = "",
+        title: str | None = None,
+    ) -> dict[str, Any]:
+        diff = collect_diff(
+            repo_path, mode=mode, base_ref=base_ref, head_ref=head_ref
+        )
+        card = self.repo.create_card(
+            repo_path=str(diff.repo_path),
+            repo_name=diff.repo_name,
+            base_ref=diff.base_ref,
+            head_ref=diff.head_ref,
+            mode=diff.mode,
+            title=title or diff.title,
+            acceptance_criteria=acceptance_criteria,
+            loc_stats=diff.to_stats(),
+            status=st.INBOX,
+        )
+        self.repo.add_artifact(
+            card["id"],
+            "diff_summary",
+            {
+                "files": diff.files,
+                "additions": diff.additions,
+                "deletions": diff.deletions,
+                "effective_loc": diff.effective_loc,
+                "commit_subject": diff.commit_subject,
+                "patch_preview": (diff.patch or "")[:4000],
+            },
+        )
+        return card
+
+    def get_diff(self, card_id: str) -> dict[str, Any]:
+        card = self.repo.get_card(card_id)
+        if card is None:
+            raise KeyError(card_id)
+        diff = self._load_diff(card)
+        return {
+            "stats": diff.to_stats(),
+            "patch": diff.patch or "",
+            "truncated": False,
+        }
+
+    def _load_diff(self, card: dict[str, Any]) -> DiffSummary:
+        return collect_diff(
+            card["repo_path"],
+            mode=card["mode"],
+            base_ref=card["base_ref"] if card["mode"] == "branch" else None,
+            head_ref=card["head_ref"] if card["mode"] == "branch" else "HEAD",
+        )
+
+    def run_until_pause(self, card_id: str) -> dict[str, Any]:
+        """Auto-advance until Waiting Human / L5 / Done / Blocked / needs advance."""
+        card = self.repo.get_card(card_id)
+        if card is None:
+            raise KeyError(card_id)
+
+        # Move inbox -> l1 automatically when run is requested
+        if card["status"] == st.INBOX:
+            card = self.repo.transition(card_id, st.L1_GATE, message="start gate")
+
+        safety = 0
+        while safety < 12:
+            safety += 1
+            card = self.repo.get_card(card_id)  # type: ignore[assignment]
+            status = card["status"]
+            if status in (st.DONE, st.BLOCKED, st.WAITING_HUMAN, st.L5_KNOWLEDGE):
+                break
+            if status == st.L1_GATE:
+                self._step_gate(card)
+            elif status == st.L2_INTENT:
+                self._step_intent(card)
+            elif status == st.L3_RISK:
+                self._step_risk(card)
+            elif status == st.L4_REVIEW:
+                self._step_l4(card)
+            else:
+                break
+        return self.repo.get_card(card_id)  # type: ignore[return-value]
+
+    def _step_gate(self, card: dict[str, Any]) -> None:
+        diff = self._load_diff(card)
+        result = run_gate(diff, max_loc=self.config.max_loc)
+        self.repo.add_artifact(card["id"], "diff_summary", {
+            **diff.to_stats(),
+            "gate": result.to_dict(),
+            "patch_preview": (diff.patch or "")[:2000],
+        })
+        if not result.ok:
+            self.repo.transition(
+                card["id"],
+                st.BLOCKED,
+                message="gate failed",
+                block_reason="; ".join(result.reasons),
+            )
+            return
+        self.repo.transition(card["id"], st.L2_INTENT, message="gate passed")
+
+    def _step_intent(self, card: dict[str, Any]) -> None:
+        assert self.llm is not None
+        diff = self._load_diff(card)
+        intent = run_intent(
+            diff,
+            self.llm,
+            acceptance_criteria=card.get("acceptance_criteria") or "",
+        )
+        self.repo.add_artifact(card["id"], "intent_report", intent.to_dict())
+        if not intent.aligned:
+            self.repo.transition(
+                card["id"],
+                st.BLOCKED,
+                message="intent misaligned",
+                block_reason="intent: " + ("; ".join(intent.gaps) or intent.summary),
+            )
+            return
+        # needs_spec still proceeds but flags for human later
+        self.repo.transition(
+            card["id"],
+            st.L3_RISK,
+            message="intent ok" + (" (needs_spec)" if intent.needs_spec else ""),
+        )
+
+    def _step_risk(self, card: dict[str, Any]) -> None:
+        diff = self._load_diff(card)
+        risk = classify_risk(diff)
+        self.repo.add_artifact(card["id"], "risk_report", risk.to_dict())
+        if risk.route == "done":
+            # Still attach a minimal packet then Done
+            mech = run_mech_scan(diff)
+            self.repo.add_artifact(card["id"], "mech_findings", mech.to_dict())
+            packet = {
+                "intent_alignment": None,
+                "risk_tier": risk.tier,
+                "risk_reasons": risk.reasons,
+                "mech_findings": mech.to_dict(),
+                "critical_path": ["R0 自动放行：确认 CI 已通过即可"],
+                "human_must_judge": [],
+                "attention_summary": "R0——格式化 / 文档 / 锁文件类变更；闸门通过后自动完成。",
+                "author_quiz": [],
+                "merge_gate": "auto_done",
+                "merge_gate_zh": "自动完成",
+            }
+            self.repo.add_artifact(card["id"], "attention_packet", packet)
+            self.repo.transition(
+                card["id"],
+                st.DONE,
+                message="R0 auto done",
+                risk_tier=risk.tier,
+            )
+            return
+        self.repo.transition(
+            card["id"],
+            st.L4_REVIEW,
+            message=f"risk {risk.tier} -> {risk.route}",
+            risk_tier=risk.tier,
+        )
+
+    def _step_l4(self, card: dict[str, Any]) -> None:
+        assert self.llm is not None
+        diff = self._load_diff(card)
+        risk_art = self.repo.latest_artifact(card["id"], "risk_report")
+        intent_art = self.repo.latest_artifact(card["id"], "intent_report")
+        from layered_review_agent.pipeline.risk import RiskResult
+
+        if risk_art:
+            rd = risk_art["payload"]
+            risk = RiskResult(
+                tier=rd.get("tier", card.get("risk_tier") or "R1"),
+                reasons=list(rd.get("reasons") or []),
+                route=rd.get("route", "skim"),
+            )
+        else:
+            risk = classify_risk(diff)
+
+        intent: IntentResult | None = None
+        if intent_art:
+            p = intent_art["payload"]
+            intent = IntentResult(
+                aligned=bool(p.get("aligned", True)),
+                needs_spec=bool(p.get("needs_spec", False)),
+                summary=str(p.get("summary") or ""),
+                gaps=list(p.get("gaps") or []),
+                alignment_table=list(p.get("alignment_table") or []),
+                raw=p,
+            )
+
+        mech = run_mech_scan(diff)
+        self.repo.add_artifact(card["id"], "mech_findings", mech.to_dict())
+        packet = build_attention_packet(
+            diff, self.llm, intent=intent, risk=risk, mech=mech
+        )
+        self.repo.add_artifact(card["id"], "attention_packet", packet)
+        quiz = build_author_quiz(packet)
+        self.repo.add_artifact(card["id"], "author_quiz", quiz)
+
+        if risk.route == "deep" or risk.tier in ("R2", "R3"):
+            self.repo.transition(
+                card["id"],
+                st.WAITING_HUMAN,
+                message="await human deep review",
+                risk_tier=risk.tier,
+            )
+        else:
+            # R1 skim -> knowledge
+            self.repo.transition(
+                card["id"],
+                st.L5_KNOWLEDGE,
+                message="skim complete -> knowledge",
+                risk_tier=risk.tier,
+            )
+
+    def advance(self, card_id: str, action: str, note: str = "") -> dict[str, Any]:
+        """Human actions: confirm_intent | finish_review | knowledge_ok | knowledge_fail."""
+        card = self.repo.get_card(card_id)
+        if card is None:
+            raise KeyError(card_id)
+        status = card["status"]
+
+        if action == "confirm_intent":
+            if status == st.WAITING_HUMAN:
+                # resume to risk if paused for intent — normally intent blocks
+                self.repo.add_artifact(
+                    card_id,
+                    "human_decision",
+                    {"action": action, "note": note},
+                )
+                return self.repo.transition(
+                    card_id, st.L3_RISK, message=note or "human confirmed intent"
+                )
+            raise ValueError(f"confirm_intent not valid in status {status}")
+
+        if action == "finish_review":
+            if status != st.WAITING_HUMAN:
+                raise ValueError(f"finish_review not valid in status {status}")
+            self.repo.add_artifact(
+                card_id,
+                "human_decision",
+                {"action": action, "note": note},
+            )
+            card = self.repo.transition(
+                card_id, st.L5_KNOWLEDGE, message=note or "human finished deep review"
+            )
+            return card
+
+        if action == "knowledge_ok":
+            if status != st.L5_KNOWLEDGE:
+                raise ValueError(f"knowledge_ok not valid in status {status}")
+            self.repo.add_artifact(
+                card_id, "human_decision", record_decision(True, note)
+            )
+            return self.repo.transition(
+                card_id, st.DONE, message=note or "author understanding confirmed"
+            )
+
+        if action == "knowledge_fail":
+            if status != st.L5_KNOWLEDGE:
+                raise ValueError(f"knowledge_fail not valid in status {status}")
+            self.repo.add_artifact(
+                card_id, "human_decision", record_decision(False, note)
+            )
+            return self.repo.transition(
+                card_id,
+                st.BLOCKED,
+                message=note or "author unclear",
+                block_reason=note or "author could not explain the change",
+            )
+
+        raise ValueError(f"unknown action: {action}")
+
+    def block(self, card_id: str, reason: str) -> dict[str, Any]:
+        card = self.repo.get_card(card_id)
+        if card is None:
+            raise KeyError(card_id)
+        if card["status"] == st.BLOCKED:
+            return card
+        # From most statuses we can go blocked if transition allows;
+        # if not, force via inbox reopen path — use allowed graph.
+        from_status = card["status"]
+        if not st.can_transition(from_status, st.BLOCKED):
+            raise ValueError(f"cannot block from {from_status}")
+        self.repo.add_artifact(
+            card_id, "human_decision", {"action": "block", "note": reason}
+        )
+        return self.repo.transition(
+            card_id, st.BLOCKED, message=reason, block_reason=reason
+        )

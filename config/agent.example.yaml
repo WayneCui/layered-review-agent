@@ -1,0 +1,16 @@
+# Copy to config/agent.yaml and edit as needed.
+data_dir: data
+
+server:
+  host: 127.0.0.1
+  port: 8765
+
+gate:
+  max_loc: 400
+
+llm:
+  enabled: false
+  base_url: https://api.openai.com/v1
+  api_key: ""
+  model: gpt-4o-mini
+  # Priority: LRA_LLM_* env > values here > OPENAI_* only if api_key empty

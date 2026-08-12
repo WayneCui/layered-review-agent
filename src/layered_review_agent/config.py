@@ -1,0 +1,113 @@
+"""Load agent configuration from YAML + environment."""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+DEFAULT_MAX_LOC = 400
+DEFAULT_HOST = "127.0.0.1"
+DEFAULT_PORT = 8765
+
+
+@dataclass
+class LlmConfig:
+    base_url: str = "https://api.openai.com/v1"
+    api_key: str = ""
+    model: str = "gpt-4o-mini"
+    enabled: bool = False
+
+
+@dataclass
+class AgentConfig:
+    data_dir: Path = field(default_factory=lambda: Path("data"))
+    db_path: Path | None = None
+    host: str = DEFAULT_HOST
+    port: int = DEFAULT_PORT
+    max_loc: int = DEFAULT_MAX_LOC
+    llm: LlmConfig = field(default_factory=LlmConfig)
+
+    def resolved_db_path(self) -> Path:
+        if self.db_path is not None:
+            return self.db_path
+        return self.data_dir / "review.db"
+
+
+def _merge_env_llm(llm: LlmConfig) -> LlmConfig:
+    """Apply env overrides.
+
+    Priority for api_key / base_url / model:
+    1. LRA_LLM_* (agent-specific, always wins)
+    2. values already set from YAML
+    3. OPENAI_* only as fallback when YAML left the field empty
+
+    This prevents a shell OPENAI_API_KEY from overriding an explicit
+    DeepSeek (or other) key in config/agent.yaml.
+    """
+    lra_base = os.environ.get("LRA_LLM_BASE_URL")
+    lra_key = os.environ.get("LRA_LLM_API_KEY")
+    lra_model = os.environ.get("LRA_LLM_MODEL")
+
+    if lra_base:
+        llm.base_url = lra_base.rstrip("/")
+    elif not llm.base_url:
+        openai_base = os.environ.get("OPENAI_BASE_URL")
+        if openai_base:
+            llm.base_url = openai_base.rstrip("/")
+
+    if lra_key:
+        llm.api_key = lra_key
+        llm.enabled = True
+    elif not llm.api_key:
+        openai_key = os.environ.get("OPENAI_API_KEY")
+        if openai_key:
+            llm.api_key = openai_key
+            llm.enabled = True
+
+    if lra_model:
+        llm.model = lra_model
+    elif not llm.model:
+        openai_model = os.environ.get("OPENAI_MODEL")
+        if openai_model:
+            llm.model = openai_model
+
+    return llm
+
+
+def load_config(path: Path | None = None) -> AgentConfig:
+    raw: dict[str, Any] = {}
+    if path is not None and path.is_file():
+        with path.open(encoding="utf-8") as f:
+            loaded = yaml.safe_load(f) or {}
+            if not isinstance(loaded, dict):
+                raise ValueError(f"config must be a mapping: {path}")
+            raw = loaded
+
+    data_dir = Path(raw.get("data_dir", "data"))
+    db_path = Path(raw["db_path"]) if raw.get("db_path") else None
+    server = raw.get("server") or {}
+    gate = raw.get("gate") or {}
+    llm_raw = raw.get("llm") or {}
+
+    llm = LlmConfig(
+        base_url=str(llm_raw.get("base_url", "https://api.openai.com/v1")).rstrip("/"),
+        api_key=str(llm_raw.get("api_key", "")),
+        model=str(llm_raw.get("model", "gpt-4o-mini")),
+        enabled=bool(llm_raw.get("enabled", False)),
+    )
+    if llm.api_key:
+        llm.enabled = True
+    llm = _merge_env_llm(llm)
+
+    return AgentConfig(
+        data_dir=data_dir,
+        db_path=db_path,
+        host=str(server.get("host", DEFAULT_HOST)),
+        port=int(server.get("port", DEFAULT_PORT)),
+        max_loc=int(gate.get("max_loc", DEFAULT_MAX_LOC)),
+        llm=llm,
+    )

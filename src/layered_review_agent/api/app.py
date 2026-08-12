@@ -1,0 +1,169 @@
+"""FastAPI application: board API + static kanban."""
+
+from __future__ import annotations
+
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Any
+
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+from layered_review_agent.config import AgentConfig, load_config
+from layered_review_agent.db.migrations import connect, init_db
+from layered_review_agent.db.repository import CardRepository
+from layered_review_agent.git_source import GitSourceError
+from layered_review_agent.orchestrator import Orchestrator
+from layered_review_agent.state.machine import BOARD_COLUMNS, COLUMN_LABELS
+
+
+class ImportBody(BaseModel):
+    repo_path: str
+    mode: str = Field(default="branch", pattern="^(branch|dirty)$")
+    base_ref: str | None = None
+    head_ref: str = "HEAD"
+    acceptance_criteria: str = ""
+    title: str | None = None
+
+
+class AdvanceBody(BaseModel):
+    action: str
+    note: str = ""
+
+
+class BlockBody(BaseModel):
+    reason: str
+
+
+def create_app(config: AgentConfig | None = None) -> FastAPI:
+    cfg = config or load_config()
+    cfg.data_dir.mkdir(parents=True, exist_ok=True)
+    conn = connect(cfg.resolved_db_path())
+    init_db(conn)
+    repo = CardRepository(conn)
+    orch = Orchestrator(repo=repo, config=cfg)
+
+    static_dir = Path(__file__).resolve().parent.parent / "web" / "static"
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        yield
+        conn.close()
+
+    app = FastAPI(title="Layered Review Agent", lifespan=lifespan)
+    app.state.config = cfg
+    app.state.repo = repo
+    app.state.orch = orch
+
+    @app.get("/api/health")
+    def health() -> dict[str, str]:
+        return {"status": "ok"}
+
+    @app.get("/api/meta")
+    def meta() -> dict[str, Any]:
+        return {
+            "columns": [
+                {"id": c, "label": COLUMN_LABELS[c]} for c in BOARD_COLUMNS
+            ],
+            "llm_enabled": cfg.llm.enabled,
+            "max_loc": cfg.max_loc,
+        }
+
+    @app.get("/api/board")
+    def board() -> dict[str, Any]:
+        columns = repo.board()
+        return {
+            "columns": [
+                {
+                    "id": c,
+                    "label": COLUMN_LABELS[c],
+                    "cards": columns.get(c, []),
+                }
+                for c in BOARD_COLUMNS
+            ]
+        }
+
+    @app.post("/api/cards/import")
+    def import_card(body: ImportBody) -> dict[str, Any]:
+        try:
+            card = orch.import_card(
+                repo_path=body.repo_path,
+                mode=body.mode,
+                base_ref=body.base_ref,
+                head_ref=body.head_ref,
+                acceptance_criteria=body.acceptance_criteria,
+                title=body.title,
+            )
+        except GitSourceError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return card
+
+    @app.get("/api/cards/{card_id}")
+    def get_card(card_id: str) -> dict[str, Any]:
+        card = repo.get_card(card_id)
+        if card is None:
+            raise HTTPException(status_code=404, detail="card not found")
+        return {
+            "card": card,
+            "artifacts": repo.list_artifacts(card_id),
+            "events": repo.list_events(card_id),
+        }
+
+    @app.get("/api/cards/{card_id}/diff")
+    def get_card_diff(card_id: str) -> dict[str, Any]:
+        if repo.get_card(card_id) is None:
+            raise HTTPException(status_code=404, detail="card not found")
+        try:
+            return orch.get_diff(card_id)
+        except GitSourceError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/cards/{card_id}/run")
+    def run_card(card_id: str) -> dict[str, Any]:
+        if repo.get_card(card_id) is None:
+            raise HTTPException(status_code=404, detail="card not found")
+        try:
+            card = orch.run_until_pause(card_id)
+        except Exception as exc:  # noqa: BLE001 — surface pipeline errors
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {
+            "card": card,
+            "artifacts": repo.list_artifacts(card_id),
+            "events": repo.list_events(card_id),
+        }
+
+    @app.post("/api/cards/{card_id}/advance")
+    def advance_card(card_id: str, body: AdvanceBody) -> dict[str, Any]:
+        if repo.get_card(card_id) is None:
+            raise HTTPException(status_code=404, detail="card not found")
+        try:
+            card = orch.advance(card_id, body.action, body.note)
+        except (ValueError, KeyError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {"card": card}
+
+    @app.post("/api/cards/{card_id}/block")
+    def block_card(card_id: str, body: BlockBody) -> dict[str, Any]:
+        if repo.get_card(card_id) is None:
+            raise HTTPException(status_code=404, detail="card not found")
+        try:
+            card = orch.block(card_id, body.reason)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {"card": card}
+
+    @app.get("/")
+    def index() -> FileResponse:
+        return FileResponse(static_dir / "index.html")
+
+    if static_dir.is_dir():
+        app.mount("/static", StaticFiles(directory=str(static_dir)), name="static")
+
+    return app
+
+
+# Module-level app for `uvicorn layered_review_agent.api.app:app`
+# Prefer CLI `layered-review-agent serve` which calls create_app(cfg).
+app = create_app(load_config(Path("config/agent.yaml") if Path("config/agent.yaml").is_file() else None))

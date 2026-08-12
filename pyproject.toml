@@ -1,0 +1,35 @@
+[project]
+name = "layered-review-agent"
+version = "0.1.0"
+description = "Local git layered code-review agent with FastAPI kanban board"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.115.0",
+    "uvicorn[standard]>=0.32.0",
+    "pyyaml>=6.0",
+    "httpx>=0.27.0",
+    "pydantic>=2.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+]
+
+[project.scripts]
+layered-review-agent = "layered_review_agent.main:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/layered_review_agent"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"src/layered_review_agent/web/static" = "layered_review_agent/web/static"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

@@ -1,0 +1,74 @@
+# Layered Review Agent
+
+本机 Git 分层代码评审 Agent：导入本地仓库变更 → L1–L5 流水线 → 浏览器看板人工闸门。
+
+## 能力
+
+| 层 | 作用 |
+|----|------|
+| L1 Gate | 体量上限、CI 作弊模式检测 |
+| L2 Intent | 验收标准 ↔ 变更意图（LLM 或 FakeLLM） |
+| L3 Risk | R0–R3 路径/关键词分级与路由 |
+| L4 Review | 机械扫描 + Human Attention Packet |
+| L5 Knowledge | 作者复述确认后方可 Done |
+
+R0（文档/锁文件等）在 Gate 通过后自动 Done；R2/R3 进入 Waiting Human 精读。
+
+## 环境
+
+- Python ≥ 3.12
+- [uv](https://astral.sh/uv)
+- 本机已安装 `git`
+
+## 安装
+
+```bash
+cd layered-review-agent
+uv sync --extra dev
+cp config/agent.example.yaml config/agent.yaml
+```
+
+可选启用真实 LLM（OpenAI-compatible）：
+
+```bash
+export LRA_LLM_API_KEY=sk-...
+# export LRA_LLM_BASE_URL=https://api.openai.com/v1
+# export LRA_LLM_MODEL=gpt-4o-mini
+```
+
+未配置 key 时使用内置 FakeLLM，流水线仍可跑通。
+
+## 运行看板
+
+```bash
+uv run layered-review-agent serve
+# 打开 http://127.0.0.1:8765/
+```
+
+1. 在顶栏填入本机 git 仓库路径  
+2. 选择 `dirty`（工作区）或 `branch`（base…head）  
+3. **导入** → 卡片出现在 Inbox  
+4. 点 **Run** 自动推进到下一人工闸门或 Done/Blocked  
+5. Waiting Human：点 **完成精读**；L5：点 **作者已复述** / **讲不清**
+
+## 测试
+
+```bash
+uv run pytest -q
+```
+
+## 配置
+
+见 [`config/agent.example.yaml`](config/agent.example.yaml)。
+
+| 项 | 含义 |
+|----|------|
+| `gate.max_loc` | 有效增删行上限（默认 400） |
+| `server.host/port` | 看板监听地址 |
+| `llm.*` | OpenAI-compatible 接口 |
+
+## 非目标（当前）
+
+- 远程 GitHub/GitLab PR 同步  
+- 自动 merge  
+- 完整 CI/SAST 执行（仅 diff 内信号）
