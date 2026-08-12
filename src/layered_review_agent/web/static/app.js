@@ -132,6 +132,34 @@ createApp({
       }
     }
 
+    async function importBatch() {
+      if (!form.value.repo_path || !form.value.head_ref) return;
+      busy.value = true;
+      error.value = "";
+      try {
+        const body = {
+          repo_path: form.value.repo_path,
+          base_ref: form.value.base_ref || null,
+          head_ref: form.value.head_ref,
+          start_sha: form.value.commit_sha || null,
+          acceptance_criteria: form.value.acceptance_criteria,
+          auto_run: true,
+        };
+        const res = await api("/api/cards/import-batch", {
+          method: "POST",
+          body: JSON.stringify(body),
+        });
+        if (!res.count) {
+          error.value = res.message || "范围内没有可导入的 commit";
+        }
+        await refresh();
+      } catch (e) {
+        error.value = String(e.message || e);
+      } finally {
+        busy.value = false;
+      }
+    }
+
     async function refresh() {
       try {
         const board = await api("/api/board");
@@ -364,6 +392,7 @@ createApp({
       form,
       refresh,
       importCard,
+      importBatch,
       loadBranches,
       loadCommits,
       onRepoChange,

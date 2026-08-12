@@ -45,7 +45,7 @@
     </label>
     <label v-if="form.mode === 'branch'" class="grow">Commit
       <select v-model="form.commit_sha" :disabled="commitsLoading || !commits.length">
-        <option value="">{{ commitsLoading ? '加载中…' : (commits.length ? '选择要审的 commit（单卡）' : '该范围无 commit') }}</option>
+            <option value="">{{ commitsLoading ? '加载中…' : (commits.length ? '起点 commit（批量不含；单卡=审该提交）' : '该范围无 commit') }}</option>
         <option v-for="c in commits" :key="c.sha" :value="c.sha">{{ c.label }}</option>
       </select>
     </label>
@@ -53,13 +53,20 @@
       <input v-model="form.acceptance_criteria" placeholder="可选">
     </label>
     <button class="icon-btn" v-if="form.mode === 'branch'" @click="loadBranches" :disabled="busy || !form.repo_path">加载分支</button>
-    <button class="btn" @click="importCard" :disabled="busy || !form.repo_path || (form.mode==='branch' && !form.commit_sha)">导入</button>
+    <button class="btn" @click="importCard" :disabled="busy || !form.repo_path || (form.mode==='branch' && !form.commit_sha)">导入单卡</button>
+    <button
+      class="btn outline"
+      v-if="form.mode === 'branch'"
+      @click="importBatch"
+      :disabled="busy || !form.repo_path || !form.head_ref"
+    >批量导入并 Run</button>
   </section>
   <section class="import-bar secondary" v-if="form.mode === 'branch'">
     <label class="grow">验收标准
       <input v-model="form.acceptance_criteria" placeholder="可选">
     </label>
-    <span class="hint" v-if="form.commit_sha">将导入单 commit：parent…所选 SHA</span>
+    <span class="hint" v-if="form.commit_sha">单卡：parent…所选 SHA；批量：所选 SHA 之后 → 分支 tip（不含起点）</span>
+    <span class="hint" v-else>批量：Base…分支 全部 commit 各成一卡并限流并行 Run</span>
   </section>
 
   <p v-if="error" class="error">{{ error }}</p>

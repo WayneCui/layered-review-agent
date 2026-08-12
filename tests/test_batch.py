@@ -1,0 +1,123 @@
+"""Batch import + parallel run."""
+
+from __future__ import annotations
+
+import subprocess
+import time
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from layered_review_agent.api.app import create_app
+from layered_review_agent.config import AgentConfig, LlmConfig
+from layered_review_agent.db.migrations import connect, init_db
+from layered_review_agent.db.repository import CardRepository
+from layered_review_agent.llm.client import FakeLlm
+from layered_review_agent.orchestrator import Orchestrator
+
+
+def _git(repo: Path, *args: str) -> None:
+    subprocess.run(
+        ["git", "-C", str(repo), *args],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+
+
+@pytest.fixture
+def feature_repo(tmp_path: Path) -> Path:
+    repo = tmp_path / "demo"
+    repo.mkdir()
+    _git(repo, "init")
+    _git(repo, "config", "user.email", "t@e.com")
+    _git(repo, "config", "user.name", "T")
+    (repo / "a.txt").write_text("0\n", encoding="utf-8")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "init")
+    _git(repo, "branch", "-M", "main")
+    _git(repo, "checkout", "-b", "feature")
+    for i in range(1, 4):
+        (repo / "a.txt").write_text(f"{i}\n", encoding="utf-8")
+        _git(repo, "add", ".")
+        _git(repo, "commit", "-m", f"feat: c{i}")
+    return repo
+
+
+def test_import_batch_and_parallel_run(tmp_path: Path, feature_repo: Path):
+    cfg = AgentConfig(
+        data_dir=tmp_path / "data",
+        db_path=tmp_path / "data" / "review.db",
+        max_loc=10000,
+        run_concurrency=2,
+        llm=LlmConfig(enabled=False),
+    )
+    conn = connect(cfg.resolved_db_path())
+    init_db(conn)
+    orch = Orchestrator(repo=CardRepository(conn), config=cfg, llm=FakeLlm())
+
+    cards = orch.import_batch_after_start(
+        repo_path=str(feature_repo),
+        base_ref="main",
+        head_ref="feature",
+    )
+    assert len(cards) == 3
+    assert [c["title"] for c in cards] == ["feat: c1", "feat: c2", "feat: c3"]
+
+    result = orch.run_batch([c["id"] for c in cards], concurrency=2)
+    assert len(result["errors"]) == 0
+    assert len(result["cards"]) == 3
+    statuses = {c["status"] for c in result["cards"]}
+    assert statuses <= {"done", "waiting_human", "l5_knowledge", "blocked"}
+
+
+def test_import_batch_after_start_sha(tmp_path: Path, feature_repo: Path):
+    cfg = AgentConfig(
+        data_dir=tmp_path / "data",
+        db_path=tmp_path / "data" / "r.db",
+        max_loc=10000,
+        llm=LlmConfig(enabled=False),
+    )
+    app = create_app(cfg)
+    client = TestClient(app)
+
+    # list commits newest-first: c3, c2, c1
+    r = client.get(
+        "/api/git/commits",
+        params={
+            "repo_path": str(feature_repo),
+            "base_ref": "main",
+            "head_ref": "feature",
+        },
+    )
+    assert r.status_code == 200
+    commits = r.json()["commits"]
+    assert len(commits) == 3
+    start = commits[1]["sha"]  # c2 — batch should import only c3
+
+    r = client.post(
+        "/api/cards/import-batch",
+        json={
+            "repo_path": str(feature_repo),
+            "base_ref": "main",
+            "head_ref": "feature",
+            "start_sha": start,
+            "auto_run": True,
+            "concurrency": 2,
+        },
+    )
+    assert r.status_code == 200
+    body = r.json()
+    assert body["count"] == 1
+    assert body["cards"][0]["title"] == "feat: c3"
+    assert body["running"] is True
+
+    # wait briefly for background run
+    deadline = time.time() + 5
+    while time.time() < deadline:
+        board = client.get("/api/board").json()
+        inbox = next(c for c in board["columns"] if c["id"] == "inbox")
+        if not inbox["cards"]:
+            break
+        time.sleep(0.1)

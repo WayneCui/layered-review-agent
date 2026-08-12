@@ -12,6 +12,7 @@ import yaml
 DEFAULT_MAX_LOC = 400
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8765
+DEFAULT_RUN_CONCURRENCY = 2
 
 
 @dataclass
@@ -29,6 +30,7 @@ class AgentConfig:
     host: str = DEFAULT_HOST
     port: int = DEFAULT_PORT
     max_loc: int = DEFAULT_MAX_LOC
+    run_concurrency: int = DEFAULT_RUN_CONCURRENCY
     llm: LlmConfig = field(default_factory=LlmConfig)
 
     def resolved_db_path(self) -> Path:
@@ -91,6 +93,7 @@ def load_config(path: Path | None = None) -> AgentConfig:
     db_path = Path(raw["db_path"]) if raw.get("db_path") else None
     server = raw.get("server") or {}
     gate = raw.get("gate") or {}
+    pipeline = raw.get("pipeline") or {}
     llm_raw = raw.get("llm") or {}
 
     llm = LlmConfig(
@@ -109,5 +112,8 @@ def load_config(path: Path | None = None) -> AgentConfig:
         host=str(server.get("host", DEFAULT_HOST)),
         port=int(server.get("port", DEFAULT_PORT)),
         max_loc=int(gate.get("max_loc", DEFAULT_MAX_LOC)),
+        run_concurrency=int(
+            pipeline.get("run_concurrency", DEFAULT_RUN_CONCURRENCY)
+        ),
         llm=llm,
     )

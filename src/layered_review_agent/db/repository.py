@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import threading
 import uuid
 from typing import Any
 
@@ -18,6 +19,7 @@ def new_id() -> str:
 class CardRepository:
     def __init__(self, conn: sqlite3.Connection) -> None:
         self.conn = conn
+        self._lock = threading.RLock()
 
     def create_card(
         self,
@@ -32,49 +34,52 @@ class CardRepository:
         loc_stats: dict[str, Any] | None = None,
         status: str = "inbox",
     ) -> dict[str, Any]:
-        card_id = new_id()
-        now = utc_now()
-        stats = json.dumps(loc_stats or {})
-        self.conn.execute(
-            """
-            INSERT INTO review_card(
-                id, repo_path, repo_name, base_ref, head_ref, mode, title,
-                status, risk_tier, block_reason, acceptance_criteria, loc_stats,
-                created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?)
-            """,
-            (
-                card_id,
-                repo_path,
-                repo_name,
-                base_ref,
-                head_ref,
-                mode,
-                title,
-                status,
-                acceptance_criteria,
-                stats,
-                now,
-                now,
-            ),
-        )
-        self.add_event(card_id, "created", None, status, "card imported")
-        self.conn.commit()
-        return self.get_card(card_id)  # type: ignore[return-value]
+        with self._lock:
+            card_id = new_id()
+            now = utc_now()
+            stats = json.dumps(loc_stats or {})
+            self.conn.execute(
+                """
+                INSERT INTO review_card(
+                    id, repo_path, repo_name, base_ref, head_ref, mode, title,
+                    status, risk_tier, block_reason, acceptance_criteria, loc_stats,
+                    created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?)
+                """,
+                (
+                    card_id,
+                    repo_path,
+                    repo_name,
+                    base_ref,
+                    head_ref,
+                    mode,
+                    title,
+                    status,
+                    acceptance_criteria,
+                    stats,
+                    now,
+                    now,
+                ),
+            )
+            self.add_event(card_id, "created", None, status, "card imported")
+            self.conn.commit()
+            return self.get_card(card_id)  # type: ignore[return-value]
 
     def get_card(self, card_id: str) -> dict[str, Any] | None:
-        row = self.conn.execute(
-            "SELECT * FROM review_card WHERE id = ?", (card_id,)
-        ).fetchone()
-        if row is None:
-            return None
-        return self._row_to_card(row)
+        with self._lock:
+            row = self.conn.execute(
+                "SELECT * FROM review_card WHERE id = ?", (card_id,)
+            ).fetchone()
+            if row is None:
+                return None
+            return self._row_to_card(row)
 
     def list_cards(self) -> list[dict[str, Any]]:
-        rows = self.conn.execute(
-            "SELECT * FROM review_card ORDER BY updated_at DESC"
-        ).fetchall()
-        return [self._row_to_card(r) for r in rows]
+        with self._lock:
+            rows = self.conn.execute(
+                "SELECT * FROM review_card ORDER BY updated_at DESC"
+            ).fetchall()
+            return [self._row_to_card(r) for r in rows]
 
     def board(self) -> dict[str, list[dict[str, Any]]]:
         columns: dict[str, list[dict[str, Any]]] = {c: [] for c in BOARD_COLUMNS}
@@ -93,30 +98,31 @@ class CardRepository:
         risk_tier: str | None = None,
         block_reason: str | None = None,
     ) -> dict[str, Any]:
-        card = self.get_card(card_id)
-        if card is None:
-            raise KeyError(f"card not found: {card_id}")
-        from_status = card["status"]
-        assert_transition(from_status, to_status)
-        now = utc_now()
-        fields = ["status = ?", "updated_at = ?"]
-        values: list[Any] = [to_status, now]
-        if risk_tier is not None:
-            fields.append("risk_tier = ?")
-            values.append(risk_tier)
-        if block_reason is not None:
-            fields.append("block_reason = ?")
-            values.append(block_reason)
-        elif to_status != "blocked":
-            fields.append("block_reason = NULL")
-        values.append(card_id)
-        self.conn.execute(
-            f"UPDATE review_card SET {', '.join(fields)} WHERE id = ?",
-            values,
-        )
-        self.add_event(card_id, "transition", from_status, to_status, message)
-        self.conn.commit()
-        return self.get_card(card_id)  # type: ignore[return-value]
+        with self._lock:
+            card = self.get_card(card_id)
+            if card is None:
+                raise KeyError(f"card not found: {card_id}")
+            from_status = card["status"]
+            assert_transition(from_status, to_status)
+            now = utc_now()
+            fields = ["status = ?", "updated_at = ?"]
+            values: list[Any] = [to_status, now]
+            if risk_tier is not None:
+                fields.append("risk_tier = ?")
+                values.append(risk_tier)
+            if block_reason is not None:
+                fields.append("block_reason = ?")
+                values.append(block_reason)
+            elif to_status != "blocked":
+                fields.append("block_reason = NULL")
+            values.append(card_id)
+            self.conn.execute(
+                f"UPDATE review_card SET {', '.join(fields)} WHERE id = ?",
+                values,
+            )
+            self.add_event(card_id, "transition", from_status, to_status, message)
+            self.conn.commit()
+            return self.get_card(card_id)  # type: ignore[return-value]
 
     def update_fields(self, card_id: str, **kwargs: Any) -> dict[str, Any]:
         card = self.get_card(card_id)
@@ -151,53 +157,56 @@ class CardRepository:
         return self.get_card(card_id)  # type: ignore[return-value]
 
     def add_artifact(self, card_id: str, kind: str, payload: dict[str, Any]) -> None:
-        self.conn.execute(
-            """
-            INSERT INTO card_artifact(card_id, kind, payload, created_at)
-            VALUES (?, ?, ?, ?)
-            """,
-            (card_id, kind, json.dumps(payload, ensure_ascii=False), utc_now()),
-        )
-        self.conn.commit()
+        with self._lock:
+            self.conn.execute(
+                """
+                INSERT INTO card_artifact(card_id, kind, payload, created_at)
+                VALUES (?, ?, ?, ?)
+                """,
+                (card_id, kind, json.dumps(payload, ensure_ascii=False), utc_now()),
+            )
+            self.conn.commit()
 
     def list_artifacts(self, card_id: str) -> list[dict[str, Any]]:
-        rows = self.conn.execute(
-            """
-            SELECT id, kind, payload, created_at
-            FROM card_artifact WHERE card_id = ? ORDER BY id
-            """,
-            (card_id,),
-        ).fetchall()
-        result = []
-        for r in rows:
-            result.append(
-                {
-                    "id": r["id"],
-                    "kind": r["kind"],
-                    "payload": json.loads(r["payload"]),
-                    "created_at": r["created_at"],
-                }
-            )
-        return result
+        with self._lock:
+            rows = self.conn.execute(
+                """
+                SELECT id, kind, payload, created_at
+                FROM card_artifact WHERE card_id = ? ORDER BY id
+                """,
+                (card_id,),
+            ).fetchall()
+            result = []
+            for r in rows:
+                result.append(
+                    {
+                        "id": r["id"],
+                        "kind": r["kind"],
+                        "payload": json.loads(r["payload"]),
+                        "created_at": r["created_at"],
+                    }
+                )
+            return result
 
     def latest_artifact(self, card_id: str, kind: str) -> dict[str, Any] | None:
-        row = self.conn.execute(
-            """
-            SELECT id, kind, payload, created_at
-            FROM card_artifact
-            WHERE card_id = ? AND kind = ?
-            ORDER BY id DESC LIMIT 1
-            """,
-            (card_id, kind),
-        ).fetchone()
-        if row is None:
-            return None
-        return {
-            "id": row["id"],
-            "kind": row["kind"],
-            "payload": json.loads(row["payload"]),
-            "created_at": row["created_at"],
-        }
+        with self._lock:
+            row = self.conn.execute(
+                """
+                SELECT id, kind, payload, created_at
+                FROM card_artifact
+                WHERE card_id = ? AND kind = ?
+                ORDER BY id DESC LIMIT 1
+                """,
+                (card_id, kind),
+            ).fetchone()
+            if row is None:
+                return None
+            return {
+                "id": row["id"],
+                "kind": row["kind"],
+                "payload": json.loads(row["payload"]),
+                "created_at": row["created_at"],
+            }
 
     def add_event(
         self,
@@ -247,19 +256,20 @@ class CardRepository:
         item_idx: int,
         checked: bool,
     ) -> None:
-        now = utc_now()
-        checked_at = now if checked else None
-        self.conn.execute(
-            """
-            INSERT INTO checklist_item(
-                card_id, section, item_idx, checked, checked_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?)
-            ON CONFLICT(card_id, section, item_idx)
-            DO UPDATE SET checked=excluded.checked, checked_at=excluded.checked_at, updated_at=excluded.updated_at
-            """,
-            (card_id, section, item_idx, 1 if checked else 0, checked_at, now),
-        )
-        self.conn.commit()
+        with self._lock:
+            now = utc_now()
+            checked_at = now if checked else None
+            self.conn.execute(
+                """
+                INSERT INTO checklist_item(
+                    card_id, section, item_idx, checked, checked_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT(card_id, section, item_idx)
+                DO UPDATE SET checked=excluded.checked, checked_at=excluded.checked_at, updated_at=excluded.updated_at
+                """,
+                (card_id, section, item_idx, 1 if checked else 0, checked_at, now),
+            )
+            self.conn.commit()
 
     @staticmethod
     def _row_to_card(row: sqlite3.Row) -> dict[str, Any]:

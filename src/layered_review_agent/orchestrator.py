@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import threading
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from dataclasses import dataclass, field
 from typing import Any
 
 from layered_review_agent.config import AgentConfig
 from layered_review_agent.db.repository import CardRepository
 from layered_review_agent.git_source.diff import DiffSummary, collect_diff
+from layered_review_agent.git_source.refs import commit_parent, list_commits
 from layered_review_agent.llm.client import LlmClient, build_llm
 from layered_review_agent.pipeline.deep_path import build_attention_packet
 from layered_review_agent.pipeline.gate import run_gate
@@ -23,6 +26,7 @@ class Orchestrator:
     repo: CardRepository
     config: AgentConfig
     llm: LlmClient | None = None
+    _lock: threading.RLock = field(default_factory=threading.RLock, repr=False)
 
     def __post_init__(self) -> None:
         if self.llm is None:
@@ -41,30 +45,89 @@ class Orchestrator:
         diff = collect_diff(
             repo_path, mode=mode, base_ref=base_ref, head_ref=head_ref
         )
-        card = self.repo.create_card(
-            repo_path=str(diff.repo_path),
-            repo_name=diff.repo_name,
-            base_ref=diff.base_ref,
-            head_ref=diff.head_ref,
-            mode=diff.mode,
-            title=title or diff.title,
-            acceptance_criteria=acceptance_criteria,
-            loc_stats=diff.to_stats(),
-            status=st.INBOX,
-        )
-        self.repo.add_artifact(
-            card["id"],
-            "diff_summary",
-            {
-                "files": diff.files,
-                "additions": diff.additions,
-                "deletions": diff.deletions,
-                "effective_loc": diff.effective_loc,
-                "commit_subject": diff.commit_subject,
-                "patch_preview": (diff.patch or "")[:4000],
-            },
-        )
+        with self._lock:
+            card = self.repo.create_card(
+                repo_path=str(diff.repo_path),
+                repo_name=diff.repo_name,
+                base_ref=diff.base_ref,
+                head_ref=diff.head_ref,
+                mode=diff.mode,
+                title=title or diff.title,
+                acceptance_criteria=acceptance_criteria,
+                loc_stats=diff.to_stats(),
+                status=st.INBOX,
+            )
+            self.repo.add_artifact(
+                card["id"],
+                "diff_summary",
+                {
+                    "files": diff.files,
+                    "additions": diff.additions,
+                    "deletions": diff.deletions,
+                    "effective_loc": diff.effective_loc,
+                    "commit_subject": diff.commit_subject,
+                    "patch_preview": (diff.patch or "")[:4000],
+                },
+            )
         return card
+
+    def import_batch_after_start(
+        self,
+        *,
+        repo_path: str,
+        head_ref: str,
+        base_ref: str | None = None,
+        start_sha: str | None = None,
+        acceptance_criteria: str = "",
+        limit: int = 100,
+    ) -> list[dict[str, Any]]:
+        """Create one card per commit in start..head (or base..head), oldest first."""
+        range_base = start_sha or base_ref
+        commits = list_commits(
+            repo_path,
+            base_ref=range_base,
+            head_ref=head_ref,
+            limit=limit,
+            reverse=True,
+        )
+        if not commits:
+            return []
+        cards: list[dict[str, Any]] = []
+        for c in commits:
+            parent = commit_parent(repo_path, c.sha)
+            card = self.import_card(
+                repo_path=repo_path,
+                mode="branch",
+                base_ref=parent,
+                head_ref=c.sha,
+                acceptance_criteria=acceptance_criteria,
+                title=c.subject,
+            )
+            cards.append(card)
+        return cards
+
+    def run_batch(
+        self,
+        card_ids: list[str],
+        *,
+        concurrency: int | None = None,
+    ) -> dict[str, Any]:
+        workers = max(1, concurrency or self.config.run_concurrency)
+        results: list[dict[str, Any]] = []
+        errors: list[dict[str, str]] = []
+
+        def _one(cid: str) -> dict[str, Any]:
+            return self.run_until_pause(cid)
+
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            futs = {pool.submit(_one, cid): cid for cid in card_ids}
+            for fut in as_completed(futs):
+                cid = futs[fut]
+                try:
+                    results.append(fut.result())
+                except Exception as exc:  # noqa: BLE001
+                    errors.append({"card_id": cid, "error": str(exc)})
+        return {"cards": results, "errors": errors}
 
     def get_diff(self, card_id: str) -> dict[str, Any]:
         card = self.repo.get_card(card_id)

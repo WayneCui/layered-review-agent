@@ -47,6 +47,7 @@ header {
 .btn:disabled { opacity: 0.35; cursor: not-allowed; }
 .btn.sm { padding: 3px 8px; font-size: 11px; }
 .btn.outline { background: transparent; color: #1c1917; border: 1px solid #d6d3d1; }
+.btn.outline:hover { background: #f5f5f4; }
 .btn.danger { background: #9f1239; }
 .icon-btn {
   background: transparent; border: 1px solid #d6d3d1; border-radius: 6px;

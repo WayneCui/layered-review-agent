@@ -8,6 +8,9 @@ server:
 gate:
   max_loc: 400
 
+pipeline:
+  run_concurrency: 2
+
 llm:
   enabled: false
   base_url: https://api.openai.com/v1

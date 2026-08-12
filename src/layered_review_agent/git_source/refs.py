@@ -50,6 +50,7 @@ def list_commits(
     base_ref: str | None = None,
     head_ref: str = "HEAD",
     limit: int = 100,
+    reverse: bool = False,
 ) -> list[CommitInfo]:
     repo = resolve_repo(repo_path)
     base = base_ref or default_base_ref(repo)
@@ -58,15 +59,16 @@ def list_commits(
     _run_git(repo, "rev-parse", "--verify", base)
     _run_git(repo, "rev-parse", "--verify", head)
     fmt = "%H%x09%h%x09%s%x09%an%x09%ad"
-    out = _run_git(
-        repo,
+    args = [
         "log",
         f"--max-count={max(1, min(limit, 500))}",
         f"--pretty=format:{fmt}",
         "--date=short",
-        f"{base}..{head}",
-        check=False,
-    )
+    ]
+    if reverse:
+        args.append("--reverse")
+    args.append(f"{base}..{head}")
+    out = _run_git(repo, *args, check=False)
     commits: list[CommitInfo] = []
     for line in out.splitlines():
         parts = line.split("\t")

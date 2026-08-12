@@ -5,6 +5,7 @@ from __future__ import annotations
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
+import threading
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
@@ -47,6 +48,22 @@ class ChecklistItemBody(BaseModel):
     section: str
     item_idx: int
     checked: bool
+
+
+class ImportBatchBody(BaseModel):
+    repo_path: str
+    head_ref: str
+    base_ref: str | None = None
+    start_sha: str | None = None  # exclusive: import commits after this
+    acceptance_criteria: str = ""
+    limit: int = 100
+    auto_run: bool = True
+    concurrency: int | None = None
+
+
+class RunBatchBody(BaseModel):
+    card_ids: list[str]
+    concurrency: int | None = None
 
 
 def create_app(config: AgentConfig | None = None) -> FastAPI:
@@ -140,6 +157,59 @@ def create_app(config: AgentConfig | None = None) -> FastAPI:
         except GitSourceError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         return card
+
+    @app.post("/api/cards/import-batch")
+    def import_batch(body: ImportBatchBody) -> dict[str, Any]:
+        try:
+            cards = orch.import_batch_after_start(
+                repo_path=body.repo_path,
+                head_ref=body.head_ref,
+                base_ref=body.base_ref,
+                start_sha=body.start_sha,
+                acceptance_criteria=body.acceptance_criteria,
+                limit=body.limit,
+            )
+        except GitSourceError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        if not cards:
+            return {
+                "cards": [],
+                "count": 0,
+                "running": False,
+                "message": "no commits in range",
+            }
+        running = False
+        if body.auto_run:
+            ids = [c["id"] for c in cards]
+            concurrency = body.concurrency or cfg.run_concurrency
+
+            def _bg() -> None:
+                orch.run_batch(ids, concurrency=concurrency)
+
+            threading.Thread(target=_bg, daemon=True, name="lra-run-batch").start()
+            running = True
+        return {
+            "cards": cards,
+            "count": len(cards),
+            "running": running,
+            "concurrency": body.concurrency or cfg.run_concurrency,
+        }
+
+    @app.post("/api/cards/run-batch")
+    def run_batch(body: RunBatchBody) -> dict[str, Any]:
+        if not body.card_ids:
+            raise HTTPException(status_code=400, detail="card_ids required")
+        concurrency = body.concurrency or cfg.run_concurrency
+
+        def _bg() -> None:
+            orch.run_batch(body.card_ids, concurrency=concurrency)
+
+        threading.Thread(target=_bg, daemon=True, name="lra-run-batch").start()
+        return {
+            "started": True,
+            "count": len(body.card_ids),
+            "concurrency": concurrency,
+        }
 
     @app.get("/api/cards/{card_id}")
     def get_card(card_id: str) -> dict[str, Any]:
