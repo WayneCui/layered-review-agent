@@ -11,11 +11,15 @@ createApp({
     const diffLoading = ref(false);
     const drawerFull = ref(false);
     const checklist = ref({});
+    const branches = ref([]);
+    const commits = ref([]);
+    const commitsLoading = ref(false);
     const form = ref({
       repo_path: "",
-      mode: "dirty",
+      mode: "branch",
       base_ref: "main",
-      head_ref: "HEAD",
+      head_ref: "",
+      commit_sha: "",
       acceptance_criteria: "",
     });
     let timer = null;
@@ -30,6 +34,102 @@ createApp({
         throw new Error(data.detail || res.statusText || "request failed");
       }
       return data;
+    }
+
+    async function loadBranches() {
+      if (!form.value.repo_path) return;
+      error.value = "";
+      try {
+        const data = await api(
+          `/api/git/branches?repo_path=${encodeURIComponent(form.value.repo_path)}`
+        );
+        branches.value = data.branches || [];
+        if (branches.value.length) {
+          if (!branches.value.includes(form.value.base_ref)) {
+            form.value.base_ref = branches.value[0];
+          }
+          if (!form.value.head_ref || !branches.value.includes(form.value.head_ref)) {
+            // Prefer a non-base branch if available
+            form.value.head_ref =
+              branches.value.find((b) => b !== form.value.base_ref) ||
+              branches.value[0];
+          }
+          await loadCommits();
+        }
+      } catch (e) {
+        error.value = String(e.message || e);
+        branches.value = [];
+        commits.value = [];
+      }
+    }
+
+    async function loadCommits() {
+      form.value.commit_sha = "";
+      commits.value = [];
+      if (form.value.mode !== "branch" || !form.value.repo_path) return;
+      if (!form.value.base_ref || !form.value.head_ref) return;
+      commitsLoading.value = true;
+      error.value = "";
+      try {
+        const q = new URLSearchParams({
+          repo_path: form.value.repo_path,
+          base_ref: form.value.base_ref,
+          head_ref: form.value.head_ref,
+          limit: "100",
+        });
+        const data = await api(`/api/git/commits?${q}`);
+        commits.value = data.commits || [];
+      } catch (e) {
+        error.value = String(e.message || e);
+        commits.value = [];
+      } finally {
+        commitsLoading.value = false;
+      }
+    }
+
+    async function onRepoChange() {
+      branches.value = [];
+      commits.value = [];
+      form.value.commit_sha = "";
+      if (form.value.mode === "branch" && form.value.repo_path) {
+        await loadBranches();
+      }
+    }
+
+    async function onModeChange() {
+      form.value.commit_sha = "";
+      commits.value = [];
+      if (form.value.mode === "branch" && form.value.repo_path) {
+        await loadBranches();
+      }
+    }
+
+    async function importCard() {
+      busy.value = true;
+      error.value = "";
+      try {
+        const body = {
+          repo_path: form.value.repo_path,
+          mode: form.value.mode,
+          acceptance_criteria: form.value.acceptance_criteria,
+        };
+        if (form.value.mode === "branch") {
+          body.base_ref = form.value.base_ref || null;
+          body.head_ref = form.value.head_ref || "HEAD";
+          if (form.value.commit_sha) {
+            body.commit_sha = form.value.commit_sha;
+          }
+        }
+        await api("/api/cards/import", {
+          method: "POST",
+          body: JSON.stringify(body),
+        });
+        await refresh();
+      } catch (e) {
+        error.value = String(e.message || e);
+      } finally {
+        busy.value = false;
+      }
     }
 
     async function refresh() {
@@ -47,31 +147,6 @@ createApp({
         meta.value = await api("/api/meta");
       } catch (_) {
         /* ignore */
-      }
-    }
-
-    async function importCard() {
-      busy.value = true;
-      error.value = "";
-      try {
-        const body = {
-          repo_path: form.value.repo_path,
-          mode: form.value.mode,
-          acceptance_criteria: form.value.acceptance_criteria,
-        };
-        if (form.value.mode === "branch") {
-          body.base_ref = form.value.base_ref || null;
-          body.head_ref = form.value.head_ref || "HEAD";
-        }
-        await api("/api/cards/import", {
-          method: "POST",
-          body: JSON.stringify(body),
-        });
-        await refresh();
-      } catch (e) {
-        error.value = String(e.message || e);
-      } finally {
-        busy.value = false;
       }
     }
 
@@ -283,9 +358,16 @@ createApp({
       diffLoading,
       drawerFull,
       checklist,
+      branches,
+      commits,
+      commitsLoading,
       form,
       refresh,
       importCard,
+      loadBranches,
+      loadCommits,
+      onRepoChange,
+      onModeChange,
       runCard,
       advance,
       blockCard,

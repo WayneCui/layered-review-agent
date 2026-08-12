@@ -14,7 +14,12 @@ from pydantic import BaseModel, Field
 from layered_review_agent.config import AgentConfig, load_config
 from layered_review_agent.db.migrations import connect, init_db
 from layered_review_agent.db.repository import CardRepository
-from layered_review_agent.git_source import GitSourceError
+from layered_review_agent.git_source import (
+    GitSourceError,
+    commit_parent,
+    list_branches,
+    list_commits,
+)
 from layered_review_agent.orchestrator import Orchestrator
 from layered_review_agent.state.machine import BOARD_COLUMNS, COLUMN_LABELS
 
@@ -24,6 +29,7 @@ class ImportBody(BaseModel):
     mode: str = Field(default="branch", pattern="^(branch|dirty)$")
     base_ref: str | None = None
     head_ref: str = "HEAD"
+    commit_sha: str | None = None  # if set: import single commit (parent..sha)
     acceptance_criteria: str = ""
     title: str | None = None
 
@@ -91,14 +97,43 @@ def create_app(config: AgentConfig | None = None) -> FastAPI:
             ]
         }
 
+    @app.get("/api/git/branches")
+    def git_branches(repo_path: str) -> dict[str, Any]:
+        try:
+            branches = list_branches(repo_path)
+        except GitSourceError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {"branches": branches}
+
+    @app.get("/api/git/commits")
+    def git_commits(
+        repo_path: str,
+        base_ref: str | None = None,
+        head_ref: str = "HEAD",
+        limit: int = 100,
+    ) -> dict[str, Any]:
+        try:
+            commits = list_commits(
+                repo_path, base_ref=base_ref, head_ref=head_ref, limit=limit
+            )
+        except GitSourceError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {"commits": [c.to_dict() for c in commits]}
+
     @app.post("/api/cards/import")
     def import_card(body: ImportBody) -> dict[str, Any]:
         try:
+            base_ref = body.base_ref
+            head_ref = body.head_ref
+            if body.mode == "branch" and body.commit_sha:
+                # Single-commit card: parent..sha
+                head_ref = body.commit_sha
+                base_ref = commit_parent(body.repo_path, body.commit_sha)
             card = orch.import_card(
                 repo_path=body.repo_path,
                 mode=body.mode,
-                base_ref=body.base_ref,
-                head_ref=body.head_ref,
+                base_ref=base_ref,
+                head_ref=head_ref,
                 acceptance_criteria=body.acceptance_criteria,
                 title=body.title,
             )

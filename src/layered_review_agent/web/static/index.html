@@ -23,24 +23,43 @@
 
   <section class="import-bar">
     <label>Repo
-      <input v-model="form.repo_path" placeholder="/path/to/repo" spellcheck="false">
+      <input v-model="form.repo_path" placeholder="/path/to/repo" spellcheck="false" @change="onRepoChange">
     </label>
     <label>Mode
-      <select v-model="form.mode">
-        <option value="dirty">dirty</option>
+      <select v-model="form.mode" @change="onModeChange">
         <option value="branch">branch</option>
+        <option value="dirty">dirty</option>
       </select>
     </label>
     <label v-if="form.mode === 'branch'">Base
-      <input v-model="form.base_ref" placeholder="main">
+      <select v-model="form.base_ref" @change="loadCommits" :disabled="!branches.length">
+        <option v-if="!branches.length" value="">先加载分支</option>
+        <option v-for="b in branches" :key="'base-'+b" :value="b">{{ b }}</option>
+      </select>
     </label>
-    <label v-if="form.mode === 'branch'">Head
-      <input v-model="form.head_ref" placeholder="HEAD">
+    <label v-if="form.mode === 'branch'">分支
+      <select v-model="form.head_ref" @change="loadCommits" :disabled="!branches.length">
+        <option v-if="!branches.length" value="">先加载分支</option>
+        <option v-for="b in branches" :key="'head-'+b" :value="b">{{ b }}</option>
+      </select>
     </label>
+    <label v-if="form.mode === 'branch'" class="grow">Commit
+      <select v-model="form.commit_sha" :disabled="commitsLoading || !commits.length">
+        <option value="">{{ commitsLoading ? '加载中…' : (commits.length ? '选择要审的 commit（单卡）' : '该范围无 commit') }}</option>
+        <option v-for="c in commits" :key="c.sha" :value="c.sha">{{ c.label }}</option>
+      </select>
+    </label>
+    <label v-if="form.mode === 'dirty'" class="grow">验收标准
+      <input v-model="form.acceptance_criteria" placeholder="可选">
+    </label>
+    <button class="icon-btn" v-if="form.mode === 'branch'" @click="loadBranches" :disabled="busy || !form.repo_path">加载分支</button>
+    <button class="btn" @click="importCard" :disabled="busy || !form.repo_path || (form.mode==='branch' && !form.commit_sha)">导入</button>
+  </section>
+  <section class="import-bar secondary" v-if="form.mode === 'branch'">
     <label class="grow">验收标准
       <input v-model="form.acceptance_criteria" placeholder="可选">
     </label>
-    <button class="btn" @click="importCard" :disabled="busy || !form.repo_path">导入</button>
+    <span class="hint" v-if="form.commit_sha">将导入单 commit：parent…所选 SHA</span>
   </section>
 
   <p v-if="error" class="error">{{ error }}</p>

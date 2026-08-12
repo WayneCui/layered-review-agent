@@ -1,0 +1,61 @@
+"""Git branch / commit listing helpers."""
+
+from __future__ import annotations
+
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from layered_review_agent.git_source.refs import (
+    commit_parent,
+    list_branches,
+    list_commits,
+)
+
+
+def _git(repo: Path, *args: str) -> None:
+    subprocess.run(
+        ["git", "-C", str(repo), *args],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+
+
+@pytest.fixture
+def repo_with_commits(tmp_path: Path) -> Path:
+    repo = tmp_path / "demo"
+    repo.mkdir()
+    _git(repo, "init")
+    _git(repo, "config", "user.email", "t@e.com")
+    _git(repo, "config", "user.name", "T")
+    (repo / "a.txt").write_text("1\n", encoding="utf-8")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "init")
+    _git(repo, "branch", "-M", "main")
+    _git(repo, "checkout", "-b", "feature")
+    (repo / "a.txt").write_text("1\n2\n", encoding="utf-8")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "feat: one")
+    (repo / "a.txt").write_text("1\n2\n3\n", encoding="utf-8")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "feat: two")
+    return repo
+
+
+def test_list_branches(repo_with_commits: Path):
+    branches = list_branches(repo_with_commits)
+    assert "main" in branches
+    assert "feature" in branches
+
+
+def test_list_commits_and_parent(repo_with_commits: Path):
+    commits = list_commits(repo_with_commits, base_ref="main", head_ref="feature")
+    assert len(commits) == 2
+    assert commits[0].subject == "feat: two"  # newest first
+    assert commits[1].subject == "feat: one"
+    parent = commit_parent(repo_with_commits, commits[0].sha)
+    assert parent
+    # parent of newest should be the older feature commit
+    assert parent.startswith(commits[1].sha[:7]) or parent == commits[1].sha
