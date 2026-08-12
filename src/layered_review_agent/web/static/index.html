@@ -258,22 +258,37 @@
 
             <div v-if="(artifactFields('attention_packet').critical_path || []).length">
               <div class="artifact-kind sub">关键路径</div>
-              <ol class="num-list">
-                <li v-for="(s, i) in artifactFields('attention_packet').critical_path" :key="i">{{ s }}</li>
+              <ol class="check-list">
+                <li v-for="(s, i) in artifactFields('attention_packet').critical_path" :key="i">
+                  <label>
+                    <input type="checkbox" :checked="(checklist.critical_path || [])[i] || false" @change="toggleCheck('critical_path', i)">
+                    <span :class="{ done: (checklist.critical_path || [])[i] }">{{ s }}</span>
+                  </label>
+                </li>
               </ol>
             </div>
 
             <div v-if="(artifactFields('attention_packet').human_must_judge || []).length">
               <div class="artifact-kind sub">需人工判断</div>
-              <ul class="reason-list">
-                <li v-for="(h, i) in artifactFields('attention_packet').human_must_judge" :key="i">{{ h }}</li>
-              </ul>
+              <ol class="check-list">
+                <li v-for="(h, i) in artifactFields('attention_packet').human_must_judge" :key="i">
+                  <label>
+                    <input type="checkbox" :checked="(checklist.human_must_judge || [])[i] || false" @change="toggleCheck('human_must_judge', i)">
+                    <span :class="{ done: (checklist.human_must_judge || [])[i] }">{{ h }}</span>
+                  </label>
+                </li>
+              </ol>
             </div>
 
             <div v-if="(artifactFields('attention_packet').author_quiz || []).length">
               <div class="artifact-kind sub">作者复述题</div>
-              <ol class="num-list">
-                <li v-for="(q, i) in artifactFields('attention_packet').author_quiz" :key="i">{{ q }}</li>
+              <ol class="check-list">
+                <li v-for="(q, i) in artifactFields('attention_packet').author_quiz" :key="i">
+                  <label>
+                    <input type="checkbox" :checked="(checklist.author_quiz || [])[i] || false" @change="toggleCheck('author_quiz', i)">
+                    <span :class="{ done: (checklist.author_quiz || [])[i] }">{{ q }}</span>
+                  </label>
+                </li>
               </ol>
             </div>
 
@@ -289,8 +304,13 @@
           <h3>L5 知识确认</h3>
           <div class="artifact">
             <p class="muted">{{ artifactFields('author_quiz').instruction }}</p>
-            <ol class="num-list">
-              <li v-for="(q, i) in artifactFields('author_quiz').questions" :key="i">{{ q }}</li>
+            <ol class="check-list">
+              <li v-for="(q, i) in artifactFields('author_quiz').questions" :key="i">
+                <label>
+                  <input type="checkbox" :checked="(checklist.author_quiz || [])[i] || false" @change="toggleCheck('author_quiz', i)">
+                  <span :class="{ done: (checklist.author_quiz || [])[i] }">{{ q }}</span>
+                </label>
+              </li>
             </ol>
           </div>
         </template>

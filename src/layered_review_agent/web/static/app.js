@@ -10,6 +10,7 @@ createApp({
     const fullDiff = ref(null);
     const diffLoading = ref(false);
     const drawerFull = ref(false);
+    const checklist = ref({});
     const form = ref({
       repo_path: "",
       mode: "dirty",
@@ -129,11 +130,24 @@ createApp({
     async function openCard(id) {
       try {
         detail.value = await api(`/api/cards/${id}`);
+        checklist.value = detail.value.checklist || {};
         fullDiff.value = null;
         drawerFull.value = false;
       } catch (e) {
         error.value = String(e.message || e);
       }
+    }
+
+    async function toggleCheck(section, idx) {
+      if (!detail.value) return;
+      const cardId = detail.value.card.id;
+      const arr = checklist.value[section] || [];
+      const next = !arr[idx];
+      const res = await api(`/api/cards/${cardId}/checklist`, {
+        method: "POST",
+        body: JSON.stringify({ section, item_idx: idx, checked: next }),
+      });
+      checklist.value = res.checklist || {};
     }
 
     function toggleDrawerFull() {
@@ -268,6 +282,7 @@ createApp({
       fullDiff,
       diffLoading,
       drawerFull,
+      checklist,
       form,
       refresh,
       importCard,
@@ -277,6 +292,7 @@ createApp({
       openCard,
       loadFullDiff,
       toggleDrawerFull,
+      toggleCheck,
       diffLineClass,
       diffLines,
       canRun,

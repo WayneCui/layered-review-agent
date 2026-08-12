@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 PRAGMAS = (
     "PRAGMA journal_mode=WAL;",
@@ -65,4 +65,28 @@ CREATE TABLE IF NOT EXISTS card_event (
 );
 
 CREATE INDEX IF NOT EXISTS idx_card_event_card ON card_event(card_id, id);
+
+CREATE TABLE IF NOT EXISTS checklist_item (
+    card_id TEXT NOT NULL REFERENCES review_card(id) ON DELETE CASCADE,
+    section TEXT NOT NULL,
+    item_idx INTEGER NOT NULL,
+    checked INTEGER NOT NULL DEFAULT 0,
+    checked_at TEXT,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (card_id, section, item_idx),
+    CHECK (section IN ('critical_path', 'human_must_judge', 'author_quiz'))
+);
+"""
+
+MIGRATION_V2 = """
+CREATE TABLE IF NOT EXISTS checklist_item (
+    card_id TEXT NOT NULL REFERENCES review_card(id) ON DELETE CASCADE,
+    section TEXT NOT NULL,
+    item_idx INTEGER NOT NULL,
+    checked INTEGER NOT NULL DEFAULT 0,
+    checked_at TEXT,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (card_id, section, item_idx),
+    CHECK (section IN ('critical_path', 'human_must_judge', 'author_quiz'))
+);
 """

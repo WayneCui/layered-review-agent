@@ -132,6 +132,16 @@ header {
 .reason-list li { margin: 3px 0; }
 .num-list { margin: 4px 8px 8px 20px; font-size: 12px; color: #57534e; }
 .num-list li { margin: 3px 0; }
+.check-list {
+  margin: 4px 8px 8px; font-size: 12px; color: #57534e;
+  list-style: none; padding-left: 0;
+}
+.check-list li { margin: 3px 0; }
+.check-list label {
+  display: flex; gap: 8px; align-items: flex-start; cursor: pointer;
+}
+.check-list input[type="checkbox"] { margin-top: 2px; }
+.check-list .done { text-decoration: line-through; color: #a8a29e; }
 .file-toggle { border-top: 1px solid #f5f5f4; }
 .file-toggle summary {
   padding: 8px; cursor: pointer; font-size: 12px; color: #78716c;

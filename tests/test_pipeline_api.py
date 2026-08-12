@@ -95,6 +95,16 @@ def test_api_board_and_import(tmp_path: Path, git_repo: Path):
     assert r.status_code == 200
     assert r.json()["card"]["status"] == "done"
 
+    r = client.post(
+        f"/api/cards/{card_id}/checklist",
+        json={"section": "critical_path", "item_idx": 0, "checked": True},
+    )
+    assert r.status_code == 200
+
+    r = client.get(f"/api/cards/{card_id}")
+    assert r.status_code == 200
+    assert r.json()["checklist"]["critical_path"][0] is True
+
     r = client.get(f"/api/cards/{card_id}/diff")
     assert r.status_code == 200
     assert r.json()["stats"]["file_count"] >= 1

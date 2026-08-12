@@ -6,7 +6,12 @@ import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 
-from layered_review_agent.db.schema import INITIAL_SCHEMA, PRAGMAS, SCHEMA_VERSION
+from layered_review_agent.db.schema import (
+    INITIAL_SCHEMA,
+    MIGRATION_V2,
+    PRAGMAS,
+    SCHEMA_VERSION,
+)
 
 
 def utc_now() -> str:
@@ -39,9 +44,11 @@ def init_db(conn: sqlite3.Connection) -> None:
         "SELECT COALESCE(MAX(version), 0) AS v FROM schema_migrations"
     ).fetchone()["v"]
     if current < SCHEMA_VERSION:
-        # Future migrations go here.
-        conn.execute(
-            "INSERT INTO schema_migrations(version, applied_at) VALUES (?, ?)",
-            (SCHEMA_VERSION, utc_now()),
-        )
+        for version in range(current + 1, SCHEMA_VERSION + 1):
+            if version == 2:
+                conn.executescript(MIGRATION_V2)
+            conn.execute(
+                "INSERT INTO schema_migrations(version, applied_at) VALUES (?, ?)",
+                (version, utc_now()),
+            )
         conn.commit()

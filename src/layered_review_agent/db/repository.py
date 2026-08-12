@@ -226,6 +226,41 @@ class CardRepository:
         ).fetchall()
         return [dict(r) for r in rows]
 
+    def get_checklist(self, card_id: str) -> dict[str, list[bool]]:
+        rows = self.conn.execute(
+            """
+            SELECT section, item_idx, checked
+            FROM checklist_item WHERE card_id = ?
+            ORDER BY section, item_idx
+            """,
+            (card_id,),
+        ).fetchall()
+        out: dict[str, dict[int, bool]] = {}
+        for r in rows:
+            out.setdefault(r["section"], {})[r["item_idx"]] = bool(r["checked"])
+        return {sec: [vals.get(i, False) for i in sorted(vals)] for sec, vals in out.items()}
+
+    def set_checklist_item(
+        self,
+        card_id: str,
+        section: str,
+        item_idx: int,
+        checked: bool,
+    ) -> None:
+        now = utc_now()
+        checked_at = now if checked else None
+        self.conn.execute(
+            """
+            INSERT INTO checklist_item(
+                card_id, section, item_idx, checked, checked_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?)
+            ON CONFLICT(card_id, section, item_idx)
+            DO UPDATE SET checked=excluded.checked, checked_at=excluded.checked_at, updated_at=excluded.updated_at
+            """,
+            (card_id, section, item_idx, 1 if checked else 0, checked_at, now),
+        )
+        self.conn.commit()
+
     @staticmethod
     def _row_to_card(row: sqlite3.Row) -> dict[str, Any]:
         return {

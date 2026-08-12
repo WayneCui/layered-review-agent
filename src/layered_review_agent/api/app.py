@@ -37,6 +37,12 @@ class BlockBody(BaseModel):
     reason: str
 
 
+class ChecklistItemBody(BaseModel):
+    section: str
+    item_idx: int
+    checked: bool
+
+
 def create_app(config: AgentConfig | None = None) -> FastAPI:
     cfg = config or load_config()
     cfg.data_dir.mkdir(parents=True, exist_ok=True)
@@ -109,7 +115,19 @@ def create_app(config: AgentConfig | None = None) -> FastAPI:
             "card": card,
             "artifacts": repo.list_artifacts(card_id),
             "events": repo.list_events(card_id),
+            "checklist": repo.get_checklist(card_id),
         }
+
+    @app.post("/api/cards/{card_id}/checklist")
+    def set_checklist_item(card_id: str, body: ChecklistItemBody) -> dict[str, Any]:
+        if repo.get_card(card_id) is None:
+            raise HTTPException(status_code=404, detail="card not found")
+        if body.section not in ("critical_path", "human_must_judge", "author_quiz"):
+            raise HTTPException(status_code=400, detail="invalid section")
+        if body.item_idx < 0:
+            raise HTTPException(status_code=400, detail="invalid item_idx")
+        repo.set_checklist_item(card_id, body.section, body.item_idx, body.checked)
+        return {"checklist": repo.get_checklist(card_id)}
 
     @app.get("/api/cards/{card_id}/diff")
     def get_card_diff(card_id: str) -> dict[str, Any]:
