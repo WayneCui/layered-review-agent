@@ -147,7 +147,7 @@ def test_board_api_patterns(tmp_path: Path):
     repo.add_artifact(b["id"], "mech_findings", payload)
     repo.add_artifact(lone["id"], "mech_findings", payload)
 
-    body = client.get("/api/board").json()
+    body = client.get("/api/board", params={"repo_path": "/tmp/r"}).json()
     assert "patterns" in body
     hit = next(p for p in body["patterns"] if p["symbol"] == "ghostFn")
     assert hit["signal"] == "unresolved_calls"

@@ -70,6 +70,23 @@ def resolve_repo(path: str | Path) -> Path:
     return Path(root.strip())
 
 
+def repo_identity(path: str | Path) -> str:
+    """Stable key for comparing two repo path strings.
+
+    Prefers git toplevel. Falls back to expanduser+resolve, then the raw text.
+    """
+    text = str(path or "").strip()
+    if not text:
+        return ""
+    try:
+        return str(resolve_repo(text))
+    except GitSourceError:
+        try:
+            return str(Path(text).expanduser().resolve())
+        except OSError:
+            return text
+
+
 def default_base_ref(repo: Path) -> str:
     for candidate in ("main", "master"):
         out = _run_git(

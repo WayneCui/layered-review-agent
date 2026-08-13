@@ -6,7 +6,7 @@
 <title>Layered Review Agent</title>
 <script src="https://unpkg.com/vue@3.5.13/dist/vue.global.prod.js"></script>
 <script src="https://unpkg.com/mermaid@11.4.1/dist/mermaid.min.js"></script>
-<link rel="stylesheet" href="/static/styles.css?v=spec-3">
+<link rel="stylesheet" href="/static/styles.css?v=repo-1">
 </head>
 <body>
 <div id="app">
@@ -83,6 +83,7 @@
   </section>
 
   <p v-if="error" class="error">{{ error }}</p>
+  <p v-if="!(form.repo_path || '').trim()" class="muted repo-hint">填入 Repo 后显示该仓库的过往卡片；切换路径即切换看板。</p>
 
   <section class="pattern-banner" v-if="patterns.length">
     <div class="pattern-head">
@@ -591,6 +592,6 @@
     </div>
   </aside>
 </div>
-<script src="/static/app.js?v=spec-3"></script>
+<script src="/static/app.js?v=repo-1"></script>
 </body>
 </html>

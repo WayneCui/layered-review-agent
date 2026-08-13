@@ -96,9 +96,19 @@ createApp({
       branches.value = [];
       commits.value = [];
       form.value.commit_sha = "";
+      try {
+        if (form.value.repo_path) {
+          localStorage.setItem("lra.repo_path", form.value.repo_path);
+        } else {
+          localStorage.removeItem("lra.repo_path");
+        }
+      } catch (_) {
+        /* ignore */
+      }
       if (form.value.mode === "branch" && form.value.repo_path) {
         await loadBranches();
       }
+      await refresh();
     }
 
     async function onModeChange() {
@@ -187,9 +197,19 @@ createApp({
 
     async function refresh() {
       try {
-        const board = await api("/api/board");
+        const repo = (form.value.repo_path || "").trim();
+        const path = repo
+          ? `/api/board?repo_path=${encodeURIComponent(repo)}`
+          : "/api/board";
+        const board = await api(path);
         columns.value = board.columns || [];
         patterns.value = board.patterns || [];
+        if (detail.value) {
+          const ids = new Set(
+            columns.value.flatMap((col) => (col.cards || []).map((c) => c.id))
+          );
+          if (!ids.has(detail.value.card.id)) detail.value = null;
+        }
         error.value = "";
       } catch (e) {
         error.value = String(e.message || e);
@@ -590,7 +610,16 @@ createApp({
           securityLevel: "strict",
         });
       }
+      try {
+        const saved = localStorage.getItem("lra.repo_path");
+        if (saved && !form.value.repo_path) form.value.repo_path = saved;
+      } catch (_) {
+        /* ignore */
+      }
       await loadMeta();
+      if (form.value.mode === "branch" && form.value.repo_path) {
+        await loadBranches();
+      }
       await refresh();
       timer = setInterval(refresh, 3000);
     });

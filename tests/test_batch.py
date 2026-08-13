@@ -119,7 +119,9 @@ def test_import_batch_after_start_sha(tmp_path: Path, feature_repo: Path):
     # wait briefly for background run
     deadline = time.time() + 5
     while time.time() < deadline:
-        board = client.get("/api/board").json()
+        board = client.get(
+            "/api/board", params={"repo_path": str(feature_repo)}
+        ).json()
         inbox = next(c for c in board["columns"] if c["id"] == "inbox")
         if not inbox["cards"]:
             break

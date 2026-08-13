@@ -21,6 +21,7 @@ from layered_review_agent.git_source import (
     commit_parent,
     list_branches,
     list_commits,
+    repo_identity,
     spec_from_commit_message,
 )
 from layered_review_agent.orchestrator import Orchestrator
@@ -115,20 +116,36 @@ def create_app(config: AgentConfig | None = None) -> FastAPI:
         }
 
     @app.get("/api/board")
-    def board() -> dict[str, Any]:
+    def board(repo_path: str | None = None) -> dict[str, Any]:
+        raw = (repo_path or "").strip()
+        if not raw:
+            return {
+                "columns": [
+                    {"id": c, "label": COLUMN_LABELS[c], "cards": []}
+                    for c in BOARD_COLUMNS
+                ],
+                "patterns": [],
+                "repo_path": "",
+            }
+        want = repo_identity(raw)
         columns = repo.board()
-        cards = [c for col in BOARD_COLUMNS for c in columns.get(col, [])]
+        filtered = {
+            col: [c for c in cards if repo_identity(c.get("repo_path") or "") == want]
+            for col, cards in columns.items()
+        }
+        cards = [c for col in BOARD_COLUMNS for c in filtered.get(col, [])]
         findings = repo.latest_payloads("mech_findings")
         return {
             "columns": [
                 {
                     "id": c,
                     "label": COLUMN_LABELS[c],
-                    "cards": columns.get(c, []),
+                    "cards": filtered.get(c, []),
                 }
                 for c in BOARD_COLUMNS
             ],
             "patterns": aggregate_batch_patterns(cards, findings),
+            "repo_path": want,
         }
 
     @app.get("/api/git/branches")

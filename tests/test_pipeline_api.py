@@ -157,3 +157,48 @@ def test_api_board_and_import(tmp_path: Path, git_repo: Path):
     r = client.get("/")
     assert r.status_code == 200
     assert "Layered Review" in r.text
+
+
+def test_board_filters_by_repo(tmp_path: Path):
+    def _make(name: str) -> Path:
+        repo = tmp_path / name
+        repo.mkdir()
+        _git(repo, "init")
+        _git(repo, "config", "user.email", "t@e.com")
+        _git(repo, "config", "user.name", "T")
+        (repo / "README.md").write_text(f"# {name}\n", encoding="utf-8")
+        _git(repo, "add", ".")
+        _git(repo, "commit", "-m", "init")
+        _git(repo, "branch", "-M", "main")
+        (repo / "README.md").write_text(f"# {name}\nmore\n", encoding="utf-8")
+        return repo
+
+    a = _make("alpha")
+    b = _make("beta")
+    cfg = AgentConfig(
+        data_dir=tmp_path / "data",
+        db_path=tmp_path / "data" / "review.db",
+        llm=LlmConfig(enabled=False),
+    )
+    app = create_app(cfg)
+    client = TestClient(app)
+    id_a = client.post(
+        "/api/cards/import", json={"repo_path": str(a), "mode": "dirty"}
+    ).json()["id"]
+    id_b = client.post(
+        "/api/cards/import", json={"repo_path": str(b), "mode": "dirty"}
+    ).json()["id"]
+
+    empty = client.get("/api/board").json()
+    assert all(not col["cards"] for col in empty["columns"])
+    assert empty["patterns"] == []
+
+    board_a = client.get("/api/board", params={"repo_path": str(a)}).json()
+    ids_a = {c["id"] for col in board_a["columns"] for c in col["cards"]}
+    assert id_a in ids_a
+    assert id_b not in ids_a
+
+    board_b = client.get("/api/board", params={"repo_path": str(b)}).json()
+    ids_b = {c["id"] for col in board_b["columns"] for c in col["cards"]}
+    assert id_b in ids_b
+    assert id_a not in ids_b

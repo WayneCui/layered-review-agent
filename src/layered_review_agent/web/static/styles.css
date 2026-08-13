@@ -58,6 +58,7 @@ header {
   padding: 4px 10px; cursor: pointer; color: #44403c;
 }
 .error { color: #9f1239; padding: 6px 16px; }
+.repo-hint { padding: 6px 16px; }
 .pattern-banner {
   margin: 8px 16px 0;
   padding: 8px 10px;
