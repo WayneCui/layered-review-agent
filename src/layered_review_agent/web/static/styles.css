@@ -154,6 +154,11 @@ header {
 .failure-story {
   margin: 0 8px 8px; padding: 8px; font-size: 12px;
   background: #faf5ff; border-radius: 6px; color: #3b0764;
+  line-height: 1.7;
+}
+.failure-story .hunk-link {
+  margin: 0 2px;
+  vertical-align: middle;
 }
 .artifact {
   border: 1px solid #e7e2d6; border-radius: 6px; margin-bottom: 8px; overflow: hidden;

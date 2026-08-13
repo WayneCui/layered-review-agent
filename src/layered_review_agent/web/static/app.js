@@ -507,6 +507,22 @@ createApp({
       );
     }
 
+    function storyParts(text) {
+      const s = String(text || "");
+      const re = /\(?\b(H\d+)\b\)?/g;
+      const parts = [];
+      let last = 0;
+      let m;
+      while ((m = re.exec(s))) {
+        if (m.index > last) parts.push({ text: s.slice(last, m.index) });
+        parts.push({ hunk_id: m[1] });
+        last = m.index + m[0].length;
+      }
+      if (last < s.length) parts.push({ text: s.slice(last) });
+      if (!parts.length && s) parts.push({ text: s });
+      return parts;
+    }
+
     function cardTitle(id) {
       for (const col of columns.value) {
         const found = (col.cards || []).find((c) => c.id === id);
@@ -573,6 +589,7 @@ createApp({
       canBlock,
       riskClass,
       cardTitle,
+      storyParts,
       pretty,
       latestArtifact,
       artifactFields,

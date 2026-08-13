@@ -6,7 +6,7 @@
 <title>Layered Review Agent</title>
 <script src="https://unpkg.com/vue@3.5.13/dist/vue.global.prod.js"></script>
 <script src="https://unpkg.com/mermaid@11.4.1/dist/mermaid.min.js"></script>
-<link rel="stylesheet" href="/static/styles.css?v=p4-1">
+<link rel="stylesheet" href="/static/styles.css?v=p4-2">
 </head>
 <body>
 <div id="app">
@@ -339,7 +339,20 @@
               class="failure-story"
             >
               <span class="trust llm">LLM推断</span>
-              若写错：{{ artifactFields('attention_packet').failure_story }}
+              若写错：
+              <template
+                v-for="(part, i) in storyParts(artifactFields('attention_packet').failure_story)"
+                :key="i"
+              >
+                <button
+                  v-if="part.hunk_id"
+                  type="button"
+                  class="hunk-link"
+                  title="跳到这段 diff"
+                  @click.prevent.stop="jumpToHunk(part.hunk_id)"
+                >跳到 {{ part.hunk_id }}</button>
+                <span v-else>{{ part.text }}</span>
+              </template>
             </p>
 
             <div v-if="(artifactFields('attention_packet').critical_path || []).length">
@@ -555,6 +568,6 @@
     </div>
   </aside>
 </div>
-<script src="/static/app.js?v=p4-1"></script>
+<script src="/static/app.js?v=p4-2"></script>
 </body>
 </html>
