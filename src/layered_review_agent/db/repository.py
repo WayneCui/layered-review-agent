@@ -158,6 +158,14 @@ class CardRepository:
         self.conn.commit()
         return self.get_card(card_id)  # type: ignore[return-value]
 
+    def log_event(self, card_id: str, event_type: str, message: str = "") -> None:
+        with self._lock:
+            card = self.get_card(card_id)
+            if card is None:
+                raise KeyError(f"card not found: {card_id}")
+            self.add_event(card_id, event_type, None, None, message)
+            self.conn.commit()
+
     def add_artifact(self, card_id: str, kind: str, payload: dict[str, Any]) -> None:
         with self._lock:
             self.conn.execute(

@@ -13,6 +13,7 @@ createApp({
     const drawerFull = ref(false);
     const checklist = ref({});
     const recitationTranscript = ref("");
+    const specDraft = ref("");
     const branches = ref([]);
     const commits = ref([]);
     const commitsLoading = ref(false);
@@ -237,6 +238,7 @@ createApp({
       try {
         detail.value = await api(`/api/cards/${id}`);
         checklist.value = detail.value.checklist || {};
+        specDraft.value = (detail.value.card && detail.value.card.acceptance_criteria) || "";
         const rec = latestArtifact("recitation_notes");
         recitationTranscript.value =
           (rec && rec.payload && rec.payload.transcript) || "";
@@ -246,6 +248,33 @@ createApp({
         await renderMermaid();
       } catch (e) {
         error.value = String(e.message || e);
+      }
+    }
+
+    function specUnchanged() {
+      const now = (specDraft.value || "").trim();
+      const saved = ((detail.value && detail.value.card.acceptance_criteria) || "").trim();
+      return now === saved;
+    }
+
+    async function saveSpec() {
+      if (!detail.value) return;
+      busy.value = true;
+      error.value = "";
+      try {
+        const id = detail.value.card.id;
+        detail.value = await api(`/api/cards/${id}/spec`, {
+          method: "POST",
+          body: JSON.stringify({ acceptance_criteria: specDraft.value }),
+        });
+        specDraft.value = (detail.value.card && detail.value.card.acceptance_criteria) || "";
+        await refresh();
+        await nextTick();
+        await renderMermaid();
+      } catch (e) {
+        error.value = String(e.message || e);
+      } finally {
+        busy.value = false;
       }
     }
 
@@ -559,6 +588,7 @@ createApp({
       drawerFull,
       checklist,
       recitationTranscript,
+      specDraft,
       branches,
       commits,
       commitsLoading,
@@ -600,6 +630,8 @@ createApp({
       formatEvent,
       codeViewSkipReason,
       organizeRecitation,
+      saveSpec,
+      specUnchanged,
       recitationStatusClass,
     };
   },

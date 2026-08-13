@@ -155,6 +155,36 @@ class Orchestrator:
             head_ref=card["head_ref"] if card["mode"] == "branch" else "HEAD",
         )
 
+    def update_spec(self, card_id: str, acceptance_criteria: str) -> dict[str, Any]:
+        """Persist spec. Re-run L2 only when an intent_report already exists.
+
+        Does not move the card between columns.
+        """
+        card = self.repo.get_card(card_id)
+        if card is None:
+            raise KeyError(card_id)
+        text = (acceptance_criteria or "").strip()
+        had_intent = self.repo.latest_artifact(card_id, "intent_report") is not None
+        diff = self._load_diff(card) if had_intent else None
+        card = self.repo.update_fields(card_id, acceptance_criteria=text)
+        self.repo.log_event(
+            card_id,
+            "spec_updated",
+            "spec updated" if text else "spec cleared",
+        )
+        if had_intent:
+            assert self.llm is not None
+            assert diff is not None
+            intent = run_intent(diff, self.llm, acceptance_criteria=text)
+            self.repo.add_artifact(card_id, "intent_report", intent.to_dict())
+            note = "intent rerun"
+            if intent.needs_spec:
+                note += " (needs_spec)"
+            if not intent.aligned:
+                note += " (misaligned)"
+            self.repo.log_event(card_id, "intent_rerun", note)
+        return self.repo.get_card(card_id)  # type: ignore[return-value]
+
     def run_until_pause(self, card_id: str) -> dict[str, Any]:
         """Auto-advance until Waiting Human / L5 / Done / Blocked / needs advance."""
         card = self.repo.get_card(card_id)

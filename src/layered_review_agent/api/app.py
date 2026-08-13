@@ -71,6 +71,10 @@ class RecitationBody(BaseModel):
     transcript: str
 
 
+class SpecBody(BaseModel):
+    acceptance_criteria: str = ""
+
+
 def create_app(config: AgentConfig | None = None) -> FastAPI:
     cfg = config or load_config()
     cfg.data_dir.mkdir(parents=True, exist_ok=True)
@@ -270,6 +274,23 @@ def create_app(config: AgentConfig | None = None) -> FastAPI:
         if not str(path).startswith(str(base)) or not path.is_file():
             raise HTTPException(status_code=404, detail="image missing")
         return FileResponse(path, media_type="image/png")
+
+    @app.post("/api/cards/{card_id}/spec")
+    def update_spec(card_id: str, body: SpecBody) -> dict[str, Any]:
+        if repo.get_card(card_id) is None:
+            raise HTTPException(status_code=404, detail="card not found")
+        try:
+            card = orch.update_spec(card_id, body.acceptance_criteria)
+        except GitSourceError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except KeyError:
+            raise HTTPException(status_code=404, detail="card not found") from None
+        return {
+            "card": card,
+            "artifacts": repo.list_artifacts(card_id),
+            "events": repo.list_events(card_id),
+            "checklist": repo.get_checklist(card_id),
+        }
 
     @app.post("/api/cards/{card_id}/run")
     def run_card(card_id: str) -> dict[str, Any]:

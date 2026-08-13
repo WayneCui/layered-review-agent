@@ -73,6 +73,50 @@ def test_r0_pipeline_auto_done(orch: Orchestrator, git_repo: Path):
     assert card["risk_tier"] == "R0"
 
 
+def test_update_spec_before_run_does_not_create_intent(orch: Orchestrator, git_repo: Path):
+    card = orch.import_card(repo_path=str(git_repo), mode="dirty")
+    card = orch.update_spec(card["id"], "README 必须保留一级标题")
+    assert card["acceptance_criteria"] == "README 必须保留一级标题"
+    assert card["status"] == "inbox"
+    kinds = {a["kind"] for a in orch.repo.list_artifacts(card["id"])}
+    assert "intent_report" not in kinds
+
+
+def test_update_spec_reruns_intent_keeps_status(tmp_path: Path, git_repo: Path):
+    cfg = AgentConfig(
+        data_dir=tmp_path / "data",
+        db_path=tmp_path / "data" / "review.db",
+        llm=LlmConfig(enabled=False),
+    )
+    app = create_app(cfg)
+    client = TestClient(app)
+    r = client.post(
+        "/api/cards/import",
+        json={"repo_path": str(git_repo), "mode": "dirty"},
+    )
+    card_id = r.json()["id"]
+    r = client.post(f"/api/cards/{card_id}/run")
+    assert r.json()["card"]["status"] == "done"
+    before = [
+        a for a in r.json()["artifacts"] if a["kind"] == "intent_report"
+    ]
+    assert before
+    assert before[-1]["payload"]["needs_spec"] is True
+
+    r = client.post(
+        f"/api/cards/{card_id}/spec",
+        json={"acceptance_criteria": "README 必须保留一级标题"},
+    )
+    assert r.status_code == 200
+    body = r.json()
+    assert body["card"]["status"] == "done"
+    assert body["card"]["acceptance_criteria"] == "README 必须保留一级标题"
+    intents = [a for a in body["artifacts"] if a["kind"] == "intent_report"]
+    assert len(intents) == len(before) + 1
+    assert intents[-1]["payload"]["needs_spec"] is False
+    assert intents[-1]["payload"]["aligned"] is True
+
+
 def test_api_board_and_import(tmp_path: Path, git_repo: Path):
     cfg = AgentConfig(
         data_dir=tmp_path / "data",

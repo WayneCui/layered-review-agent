@@ -6,7 +6,7 @@
 <title>Layered Review Agent</title>
 <script src="https://unpkg.com/vue@3.5.13/dist/vue.global.prod.js"></script>
 <script src="https://unpkg.com/mermaid@11.4.1/dist/mermaid.min.js"></script>
-<link rel="stylesheet" href="/static/styles.css?v=p4-2">
+<link rel="stylesheet" href="/static/styles.css?v=spec-1">
 </head>
 <body>
 <div id="app">
@@ -168,11 +168,23 @@
           · {{ detail.card.status }}
           <span v-if="detail.card.risk_tier"> · {{ detail.card.risk_tier }}</span>
         </p>
-        <p v-if="detail.card.acceptance_criteria" class="spec-preview">
+        <div class="spec-editor">
           <span class="muted">规格 / prompt</span>
-          {{ detail.card.acceptance_criteria }}
-        </p>
-        <p v-else class="muted">未附规格（L2 仅按提交说明弱核对）。</p>
+          <textarea
+            v-model="specDraft"
+            rows="3"
+            placeholder="导入后可补：验收标准、原始 prompt、规格摘录"
+          ></textarea>
+          <div class="spec-actions">
+            <button
+              class="btn sm"
+              @click="saveSpec"
+              :disabled="busy || specUnchanged()"
+            >{{ latestArtifact('intent_report') ? '保存并重跑意图' : '保存规格' }}</button>
+            <span class="muted" v-if="latestArtifact('intent_report')">只重跑 L2，不重跑风险与精读。</span>
+            <span class="muted" v-else>保存后，Run 时会带上这段规格。</span>
+          </div>
+        </div>
         <p v-if="detail.card.block_reason" class="error">阻断：{{ detail.card.block_reason }}</p>
 
         <!-- Diff summary -->
@@ -568,6 +580,6 @@
     </div>
   </aside>
 </div>
-<script src="/static/app.js?v=p4-2"></script>
+<script src="/static/app.js?v=spec-1"></script>
 </body>
 </html>
