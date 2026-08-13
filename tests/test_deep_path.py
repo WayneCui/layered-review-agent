@@ -86,6 +86,40 @@ def test_auth_change_waits_for_human(orch: Orchestrator, tmp_path: Path):
     assert card["status"] == "done"
 
 
+def test_retry_code_view_after_failure(orch: Orchestrator, tmp_path: Path):
+    repo = tmp_path / "sec"
+    repo.mkdir()
+    _git(repo, "init")
+    _git(repo, "config", "user.email", "t@e.com")
+    _git(repo, "config", "user.name", "T")
+    auth = repo / "src" / "auth"
+    auth.mkdir(parents=True)
+    (auth / "login.py").write_text("def login():\n    return True\n", encoding="utf-8")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "init")
+    _git(repo, "branch", "-M", "main")
+    (auth / "login.py").write_text(
+        "def login(user):\n    return user == 'admin'\n", encoding="utf-8"
+    )
+
+    card = orch.import_card(repo_path=str(repo), mode="dirty")
+    card = orch.run_until_pause(card["id"])
+    assert card["status"] == "waiting_human"
+    orch.repo.add_artifact(
+        card["id"],
+        "code_sequence",
+        {"skipped": True, "reason": "build_failed", "error": "boom"},
+    )
+    latest = orch.repo.latest_artifact(card["id"], "code_sequence")
+    assert latest and latest["payload"]["skipped"] is True
+
+    card = orch.retry_code_view(card["id"])
+    assert card["status"] == "waiting_human"
+    latest = orch.repo.latest_artifact(card["id"], "code_sequence")
+    assert latest and latest["payload"]["skipped"] is False
+    assert "sequenceDiagram" in (latest["payload"].get("mermaid") or "")
+
+
 def test_packet_drops_invalid_hunk_anchors():
     class AnchorLlm:
         def complete_json(self, system: str, user: str) -> dict:

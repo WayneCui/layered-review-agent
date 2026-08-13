@@ -392,6 +392,31 @@ createApp({
       }
     }
 
+    function canRetryCodeView() {
+      const f = artifactFields("code_sequence");
+      return Boolean(f.skipped && f.reason === "build_failed");
+    }
+
+    async function retryCodeView() {
+      if (!detail.value) return;
+      busy.value = true;
+      error.value = "";
+      try {
+        const id = detail.value.card.id;
+        detail.value = await api(`/api/cards/${id}/code-view/retry`, {
+          method: "POST",
+          body: "{}",
+        });
+        await refresh();
+        await nextTick();
+        await renderMermaid();
+      } catch (e) {
+        error.value = String(e.message || e);
+      } finally {
+        busy.value = false;
+      }
+    }
+
     function codeViewSkipReason(reason) {
       return (
         {
@@ -681,6 +706,8 @@ createApp({
       shortenPath,
       formatEvent,
       codeViewSkipReason,
+      canRetryCodeView,
+      retryCodeView,
       organizeRecitation,
       saveSpec,
       specUnchanged,

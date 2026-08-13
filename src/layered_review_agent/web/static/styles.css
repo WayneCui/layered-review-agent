@@ -331,6 +331,7 @@ header {
 }
 .diff-line.diff-context { color: #24292f; }
 
+.artifact > .muted .btn { margin-left: 8px; }
 .code-view-img {
   display: block; max-width: 100%; height: auto;
   padding: 8px; background: #fff;

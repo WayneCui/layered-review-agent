@@ -290,6 +290,25 @@ def create_app(config: AgentConfig | None = None) -> FastAPI:
         except GitSourceError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
+    @app.post("/api/cards/{card_id}/code-view/retry")
+    def retry_code_view(card_id: str) -> dict[str, Any]:
+        if repo.get_card(card_id) is None:
+            raise HTTPException(status_code=404, detail="card not found")
+        try:
+            orch.retry_code_view(card_id)
+        except GitSourceError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except KeyError:
+            raise HTTPException(status_code=404, detail="card not found") from None
+        return {
+            "card": repo.get_card(card_id),
+            "artifacts": repo.list_artifacts(card_id),
+            "events": repo.list_events(card_id),
+            "checklist": repo.get_checklist(card_id),
+        }
+
     @app.get("/api/cards/{card_id}/code-view/{name}")
     def get_code_view_image(card_id: str, name: str) -> FileResponse:
         if name not in ("sequence", "collab"):

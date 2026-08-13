@@ -347,31 +347,12 @@ class Orchestrator:
         )
         packet = attach_path_coverage(packet, diff)
         self.repo.add_artifact(card["id"], "attention_packet", packet)
-        try:
-            view = build_code_view(
-                diff,
-                self.llm,
-                risk_tier=risk.tier,
-                critical_path=list(packet.get("critical_path") or []),
-                enabled=self.config.code_view,
-                render_dir=(
-                    self.config.data_dir / "code_views" / card["id"]
-                    if self.config.plantuml_render
-                    else None
-                ),
-                card_id=card["id"],
-            )
-            self.repo.add_artifact(card["id"], "code_sequence", view.to_dict())
-        except Exception as exc:  # noqa: BLE001 — never block L4 on diagrams
-            self.repo.add_artifact(
-                card["id"],
-                "code_sequence",
-                {
-                    "skipped": True,
-                    "reason": "build_failed",
-                    "error": str(exc)[:500],
-                },
-            )
+        self._store_code_view(
+            card,
+            diff,
+            risk_tier=risk.tier,
+            critical_path=list(packet.get("critical_path") or []),
+        )
         quiz = build_author_quiz(packet)
         self.repo.add_artifact(card["id"], "author_quiz", quiz)
 
@@ -390,6 +371,65 @@ class Orchestrator:
                 message="skim complete -> knowledge",
                 risk_tier=risk.tier,
             )
+
+    def _store_code_view(
+        self,
+        card: dict[str, Any],
+        diff: DiffSummary,
+        *,
+        risk_tier: str,
+        critical_path: list[str],
+    ) -> dict[str, Any]:
+        assert self.llm is not None
+        try:
+            view = build_code_view(
+                diff,
+                self.llm,
+                risk_tier=risk_tier,
+                critical_path=critical_path,
+                enabled=self.config.code_view,
+                render_dir=(
+                    self.config.data_dir / "code_views" / card["id"]
+                    if self.config.plantuml_render
+                    else None
+                ),
+                card_id=card["id"],
+            )
+            payload = view.to_dict()
+        except Exception as exc:  # noqa: BLE001 — never block L4 on diagrams
+            payload = {
+                "skipped": True,
+                "reason": "build_failed",
+                "error": str(exc)[:500],
+            }
+        self.repo.add_artifact(card["id"], "code_sequence", payload)
+        return payload
+
+    def retry_code_view(self, card_id: str) -> dict[str, Any]:
+        """Rebuild code_sequence only. Does not move the card."""
+        card = self.repo.get_card(card_id)
+        if card is None:
+            raise KeyError(card_id)
+        packet_art = self.repo.latest_artifact(card_id, "attention_packet")
+        if packet_art is None:
+            raise ValueError("no attention packet; run the card first")
+        packet = packet_art["payload"]
+        risk_art = self.repo.latest_artifact(card_id, "risk_report")
+        risk_tier = str(card.get("risk_tier") or "R1")
+        if risk_art:
+            risk_tier = str(risk_art["payload"].get("tier") or risk_tier)
+        diff = self._load_diff(card)
+        payload = self._store_code_view(
+            card,
+            diff,
+            risk_tier=risk_tier,
+            critical_path=list(packet.get("critical_path") or []),
+        )
+        note = "code view retried"
+        if payload.get("skipped"):
+            note += f" ({payload.get('reason') or 'skipped'})"
+        self.repo.log_event(card_id, "code_view_retry", note)
+        return self.repo.get_card(card_id)  # type: ignore[return-value]
 
     def advance(self, card_id: str, action: str, note: str = "") -> dict[str, Any]:
         """Human actions: confirm_intent | finish_review | knowledge_ok | knowledge_fail."""
