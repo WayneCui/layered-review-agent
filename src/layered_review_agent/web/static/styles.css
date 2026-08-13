@@ -101,10 +101,19 @@ header {
   display: flex; flex-direction: column; gap: 8px;
 }
 .card {
+  position: relative;
   background: #fffef9; border: 1px solid #e7e2d6; border-radius: 8px;
   padding: 10px; cursor: pointer; border-left: 3px solid #a8a29e;
 }
 .card:hover { border-color: #a8a29e; }
+.card-del {
+  position: absolute; top: 6px; right: 6px;
+  width: 20px; height: 20px; line-height: 1;
+  border: none; border-radius: 4px; background: transparent;
+  color: #a8a29e; font-size: 15px; cursor: pointer;
+}
+.card-del:hover { background: #f5f5f4; color: #9f1239; }
+.card-del:disabled { opacity: 0.4; cursor: not-allowed; }
 .card.r0 { border-left-color: #16a34a; }
 .card.r1 { border-left-color: #2563eb; }
 .card.r2 { border-left-color: #d97706; }
