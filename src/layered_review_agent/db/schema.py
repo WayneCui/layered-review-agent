@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 PRAGMAS = (
     "PRAGMA journal_mode=WAL;",
@@ -49,7 +49,7 @@ CREATE TABLE IF NOT EXISTS card_artifact (
     CHECK (kind IN (
         'diff_summary', 'intent_report', 'risk_report',
         'mech_findings', 'attention_packet', 'author_quiz', 'human_decision',
-        'code_sequence'
+        'code_sequence', 'recitation_notes'
     ))
 );
 

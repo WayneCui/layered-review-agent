@@ -17,6 +17,7 @@ from layered_review_agent.pipeline.gate import run_gate
 from layered_review_agent.pipeline.intent import IntentResult, run_intent
 from layered_review_agent.pipeline.knowledge import build_author_quiz, record_decision
 from layered_review_agent.pipeline.mech_scan import run_mech_scan
+from layered_review_agent.pipeline.recitation import organize_recitation
 from layered_review_agent.pipeline.risk import classify_risk
 from layered_review_agent.pipeline.code_view import build_code_view
 from layered_review_agent.state import machine as st
@@ -370,9 +371,15 @@ class Orchestrator:
         if action == "knowledge_ok":
             if status != st.L5_KNOWLEDGE:
                 raise ValueError(f"knowledge_ok not valid in status {status}")
-            self.repo.add_artifact(
-                card_id, "human_decision", record_decision(True, note)
-            )
+            decision = record_decision(True, note)
+            rec = self.repo.latest_artifact(card_id, "recitation_notes")
+            if rec:
+                payload = rec["payload"]
+                decision["recitation_summary"] = payload.get("summary") or ""
+                decision["recitation_all_covered"] = bool(payload.get("all_covered"))
+                if not decision.get("note"):
+                    decision["note"] = str(payload.get("summary") or "")
+            self.repo.add_artifact(card_id, "human_decision", decision)
             return self.repo.transition(
                 card_id, st.DONE, message=note or "author understanding confirmed"
             )
@@ -391,6 +398,32 @@ class Orchestrator:
             )
 
         raise ValueError(f"unknown action: {action}")
+
+    def save_recitation(self, card_id: str, transcript: str) -> dict[str, Any]:
+        """Organize IME/speech transcript against L5 quiz. Does not advance status."""
+        card = self.repo.get_card(card_id)
+        if card is None:
+            raise KeyError(card_id)
+        if card["status"] != st.L5_KNOWLEDGE:
+            raise ValueError(f"recitation not valid in status {card['status']}")
+        assert self.llm is not None
+        quiz = self.repo.latest_artifact(card_id, "author_quiz")
+        questions = list((quiz or {}).get("payload", {}).get("questions") or [])
+        if not questions:
+            packet = self.repo.latest_artifact(card_id, "attention_packet")
+            questions = list(
+                (packet or {}).get("payload", {}).get("author_quiz") or []
+            )
+        result = organize_recitation(
+            self.llm,
+            questions=questions,
+            transcript=transcript,
+            title=card.get("title") or "",
+        )
+        if result.error == "empty_transcript":
+            raise ValueError("transcript required")
+        self.repo.add_artifact(card_id, "recitation_notes", result.to_dict())
+        return result.to_dict()
 
     def block(self, card_id: str, reason: str) -> dict[str, Any]:
         card = self.repo.get_card(card_id)

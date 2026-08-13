@@ -11,6 +11,7 @@ createApp({
     const diffLoading = ref(false);
     const drawerFull = ref(false);
     const checklist = ref({});
+    const recitationTranscript = ref("");
     const branches = ref([]);
     const commits = ref([]);
     const commitsLoading = ref(false);
@@ -234,6 +235,9 @@ createApp({
       try {
         detail.value = await api(`/api/cards/${id}`);
         checklist.value = detail.value.checklist || {};
+        const rec = latestArtifact("recitation_notes");
+        recitationTranscript.value =
+          (rec && rec.payload && rec.payload.transcript) || "";
         fullDiff.value = null;
         drawerFull.value = false;
         await nextTick();
@@ -269,6 +273,34 @@ createApp({
       } finally {
         diffLoading.value = false;
       }
+    }
+
+    async function organizeRecitation() {
+      if (!detail.value) return;
+      const text = (recitationTranscript.value || "").trim();
+      if (!text) return;
+      busy.value = true;
+      error.value = "";
+      try {
+        const res = await api(`/api/cards/${detail.value.card.id}/recitation`, {
+          method: "POST",
+          body: JSON.stringify({ transcript: text }),
+        });
+        detail.value.artifacts = res.artifacts || detail.value.artifacts;
+        if (res.recitation && res.recitation.transcript) {
+          recitationTranscript.value = res.recitation.transcript;
+        }
+      } catch (e) {
+        error.value = String(e.message || e);
+      } finally {
+        busy.value = false;
+      }
+    }
+
+    function recitationStatusClass(status) {
+      if (status === "covered") return "ok";
+      if (status === "partial") return "warn";
+      return "bad";
     }
 
     async function renderMermaid() {
@@ -368,7 +400,7 @@ createApp({
       if (line.startsWith("+++") || line.startsWith("---")) return "diff-meta";
       if (line.startsWith("+")) return "diff-add";
       if (line.startsWith("-")) return "diff-del";
-      if (line.startsWith("@@")) return "diff-hunk";
+      if (/^@@ -\d+/.test(line)) return "diff-hunk";
       if (line.startsWith("diff --git")) return "diff-file";
       if (
         line.startsWith("index ") ||
@@ -383,11 +415,71 @@ createApp({
     }
 
     function diffLines(patch) {
-      return (patch || "").split("\n").map((text, i) => ({
-        i,
-        text,
-        cls: diffLineClass(text),
-      }));
+      let n = 0;
+      return (patch || "").split("\n").map((text, i) => {
+        let hunkId = "";
+        if (/^@@ -\d+/.test(text)) {
+          n += 1;
+          hunkId = "H" + n;
+        }
+        return { i, text, cls: diffLineClass(text), hunkId };
+      });
+    }
+
+    function fallbackHunkId(i) {
+      const hunks = artifactFields("code_sequence").hunks || [];
+      if (hunks.length) {
+        const h = hunks[Math.min(i, hunks.length - 1)] || hunks[0];
+        const id = (h && h.hunk_id) || "";
+        if (/^H\d+$/.test(id)) return id;
+      }
+      const preview = artifactFields("diff_summary").patch_preview || "";
+      const patch = (fullDiff.value && fullDiff.value.patch) || preview;
+      let n = 0;
+      for (const line of (patch || "").split("\n")) {
+        if (/^@@ -\d+/.test(line)) n += 1;
+      }
+      if (n > 0) return "H" + Math.min(i + 1, n);
+      return "H" + (i + 1);
+    }
+
+    function hunkIdFromMessage(msg, i) {
+      const id = (msg && msg.hunk_id) || "";
+      if (/^H\d+$/.test(id)) return id;
+      return fallbackHunkId(i);
+    }
+
+    function pathAnchor(i) {
+      const rows = artifactFields("attention_packet").critical_path_anchors || [];
+      const id = rows[i] && rows[i].hunk_id;
+      if (/^H\d+$/.test(id || "")) return id;
+      return fallbackHunkId(i);
+    }
+
+    function flashEl(el) {
+      if (!el) return;
+      el.scrollIntoView({ block: "center", behavior: "smooth" });
+      el.classList.remove("hunk-flash");
+      void el.offsetWidth;
+      el.classList.add("hunk-flash");
+    }
+
+    async function jumpToHunk(hunkId) {
+      if (!detail.value) return;
+      const box = document.getElementById("full-diff-details");
+      if (box && !box.open) box.open = true;
+      if (!fullDiff.value) {
+        await loadFullDiff(detail.value.card.id);
+        await nextTick();
+      }
+      const wanted = hunkId && /^H\d+$/.test(hunkId) ? hunkId : "H1";
+      let target = document.getElementById("hunk-" + wanted);
+      if (!target) {
+        const nodes = document.querySelectorAll(".diff-full .diff-hunk");
+        const n = parseInt(wanted.slice(1), 10) - 1;
+        target = nodes[n] || nodes[0] || null;
+      }
+      flashEl(target);
     }
 
     onMounted(async () => {
@@ -416,6 +508,7 @@ createApp({
       diffLoading,
       drawerFull,
       checklist,
+      recitationTranscript,
       branches,
       commits,
       commitsLoading,
@@ -436,6 +529,9 @@ createApp({
       toggleCheck,
       diffLineClass,
       diffLines,
+      hunkIdFromMessage,
+      pathAnchor,
+      jumpToHunk,
       canRun,
       canBlock,
       riskClass,
@@ -448,6 +544,8 @@ createApp({
       shortenPath,
       formatEvent,
       codeViewSkipReason,
+      organizeRecitation,
+      recitationStatusClass,
     };
   },
 }).mount("#app");

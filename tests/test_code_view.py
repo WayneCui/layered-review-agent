@@ -109,9 +109,54 @@ def test_sanitize_drops_invented_names():
     for msg in view.messages:
         assert msg["from"] in names
         assert msg["to"] in names
+        assert msg.get("hunk_id") == "H1"
     assert "GhostService" not in view.puml
     assert "login" in view.puml
     assert "sequenceDiagram" in view.mermaid
+
+
+def test_sanitize_drops_invented_hunk_id():
+    class InventHunkLlm:
+        def complete_json(self, system: str, user: str) -> dict:
+            return {
+                "title": "hunk 校验",
+                "participants": [
+                    {"name": "login", "kind": "function"},
+                    {"name": "TokenStore", "kind": "class"},
+                ],
+                "messages": [
+                    {
+                        "from": "login",
+                        "to": "TokenStore",
+                        "label": "发明 hunk",
+                        "async": False,
+                        "hunk_id": "H99",
+                    },
+                    {
+                        "from": "TokenStore",
+                        "to": "login",
+                        "label": "真实 hunk",
+                        "async": False,
+                        "hunk_id": "H1",
+                    },
+                ],
+                "collab_edges": [],
+                "notes": "",
+            }
+
+    view = build_code_view(
+        _diff(),
+        InventHunkLlm(),  # type: ignore[arg-type]
+        risk_tier="R3",
+        critical_path=["确认入口", "发 token", "返回"],
+        enabled=True,
+    )
+    assert view.skipped is False
+    assert view.hunks and view.hunks[0]["hunk_id"] == "H1"
+    by_label = {m["label"]: m for m in view.messages}
+    assert by_label["发明 hunk"].get("hunk_id") == "H1"
+    assert by_label["发明 hunk"].get("hunk_id") != "H99"
+    assert by_label["真实 hunk"]["hunk_id"] == "H1"
 
 
 def test_r0_skips_without_llm():

@@ -6,7 +6,7 @@
 <title>Layered Review Agent</title>
 <script src="https://unpkg.com/vue@3.5.13/dist/vue.global.prod.js"></script>
 <script src="https://unpkg.com/mermaid@11.4.1/dist/mermaid.min.js"></script>
-<link rel="stylesheet" href="/static/styles.css">
+<link rel="stylesheet" href="/static/styles.css?v=p0-3">
 </head>
 <body>
 <div id="app">
@@ -19,7 +19,7 @@
     <span class="badge" :class="meta.llm_enabled ? 'on' : 'off'">
       LLM {{ meta.llm_enabled ? 'on' : 'offline/Fake' }}
     </span>
-    <button class="icon-btn" @click="refresh" :disabled="busy">刷新</button>
+    <span class="badge on">步骤可跳 diff</span>
   </header>
 
   <section class="import-bar">
@@ -185,7 +185,7 @@
                 >{{ l.text }}</div>
               </div>
             </details>
-            <details class="file-toggle" @toggle.once="loadFullDiff(detail.card.id)">
+            <details id="full-diff-details" class="file-toggle" @toggle.once="loadFullDiff(detail.card.id)">
               <summary>完整 diff（点击加载，可能较大）</summary>
               <p v-if="diffLoading" class="muted">加载中…</p>
               <p v-else-if="!fullDiff" class="muted">展开后自动加载</p>
@@ -197,6 +197,7 @@
                     :key="l.i"
                     class="diff-line"
                     :class="l.cls"
+                    :id="l.hunkId ? 'hunk-' + l.hunkId : undefined"
                   >{{ l.text }}</div>
                 </div>
               </template>
@@ -291,6 +292,12 @@
                     <input type="checkbox" :checked="(checklist.critical_path || [])[i] || false" @change="toggleCheck('critical_path', i)">
                     <span :class="{ done: (checklist.critical_path || [])[i] }">{{ s }}</span>
                   </label>
+                  <button
+                    type="button"
+                    class="hunk-link"
+                    title="跳到这段 diff"
+                    @click.prevent.stop="jumpToHunk(pathAnchor(i))"
+                  >跳到 {{ pathAnchor(i) }}</button>
                 </li>
               </ol>
             </div>
@@ -319,9 +326,9 @@
               </ol>
             </div>
 
-            <details v-if="hasMore('attention_packet', ['attention_summary','risk_tier','merge_gate','critical_path','human_must_judge','author_quiz'])" class="file-toggle">
+            <details v-if="hasMore('attention_packet', ['attention_summary','risk_tier','merge_gate','merge_gate_zh','critical_path','critical_path_anchors','human_must_judge','author_quiz'])" class="file-toggle">
               <summary>原始 JSON</summary>
-              <pre class="mono small">{{ pretty(artifactOther('attention_packet', ['attention_summary','risk_tier','merge_gate','critical_path','human_must_judge','author_quiz'])) }}</pre>
+              <pre class="mono small">{{ pretty(artifactOther('attention_packet', ['attention_summary','risk_tier','merge_gate','merge_gate_zh','critical_path','critical_path_anchors','human_must_judge','author_quiz'])) }}</pre>
             </details>
           </div>
         </template>
@@ -354,6 +361,27 @@
               >
                 <pre class="mermaid">{{ artifactFields('code_sequence').mermaid }}</pre>
               </div>
+              <p class="muted recitation-hint">点步骤右侧「跳到 Hn」，会打开完整 diff 并定位到对应片段。</p>
+              <ol
+                v-if="(artifactFields('code_sequence').messages || []).length"
+                class="msg-list"
+              >
+                <li
+                  v-for="(m, i) in artifactFields('code_sequence').messages"
+                  :key="i"
+                  class="msg-row"
+                  @click="jumpToHunk(hunkIdFromMessage(m, i))"
+                >
+                  <span class="muted">{{ m.from }} → {{ m.to }}</span>
+                  {{ m.label }}
+                  <button
+                    type="button"
+                    class="hunk-link"
+                    title="跳到这段 diff"
+                    @click.prevent.stop="jumpToHunk(hunkIdFromMessage(m, i))"
+                  >跳到 {{ hunkIdFromMessage(m, i) }}</button>
+                </li>
+              </ol>
               <p
                 v-if="artifactFields('code_sequence').render_error && artifactFields('code_sequence').render_error !== 'plantuml not installed'"
                 class="muted"
@@ -391,6 +419,44 @@
                 </label>
               </li>
             </ol>
+            <p class="muted recitation-hint">
+              点下方文本框，用系统输入法的语音输入把口述打进去，再点「整理要点」。
+              整理只用口述原文，不会根据 diff 代答。
+            </p>
+            <textarea
+              class="recitation-input"
+              v-model="recitationTranscript"
+              rows="6"
+              placeholder="点此后用输入法语音输入…"
+              :disabled="detail.card.status !== 'l5_knowledge'"
+            ></textarea>
+            <div class="recitation-actions">
+              <button
+                class="btn sm"
+                v-if="detail.card.status === 'l5_knowledge'"
+                @click="organizeRecitation"
+                :disabled="busy || !recitationTranscript.trim()"
+              >整理要点</button>
+              <span class="muted" v-else>卡片进入 L5 Knowledge 后可整理口述。</span>
+            </div>
+            <template v-if="latestArtifact('recitation_notes')">
+              <p v-if="artifactFields('recitation_notes').error" class="muted">
+                整理时出错（{{ artifactFields('recitation_notes').error }}），口述原文已保留。
+              </p>
+              <p v-if="artifactFields('recitation_notes').summary" class="summary-line">
+                {{ artifactFields('recitation_notes').summary }}
+              </p>
+              <ul class="reason-list recitation-answers">
+                <li v-for="(a, i) in (artifactFields('recitation_notes').answers || [])" :key="i">
+                  <span class="pill" :class="recitationStatusClass(a.status)">{{ a.status_zh || a.status }}</span>
+                  {{ a.question }}
+                  <ul v-if="(a.points || []).length">
+                    <li v-for="(p, j) in a.points" :key="j">{{ p }}</li>
+                  </ul>
+                  <span v-if="a.gap" class="gap">缺口：{{ a.gap }}</span>
+                </li>
+              </ul>
+            </template>
           </div>
         </template>
 
@@ -413,6 +479,6 @@
     </div>
   </aside>
 </div>
-<script src="/static/app.js"></script>
+<script src="/static/app.js?v=p0-3"></script>
 </body>
 </html>

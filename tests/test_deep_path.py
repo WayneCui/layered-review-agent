@@ -10,8 +10,13 @@ import pytest
 from layered_review_agent.config import AgentConfig, LlmConfig
 from layered_review_agent.db.migrations import connect, init_db
 from layered_review_agent.db.repository import CardRepository
+from layered_review_agent.git_source.diff import DiffSummary
 from layered_review_agent.llm.client import FakeLlm
 from layered_review_agent.orchestrator import Orchestrator
+from layered_review_agent.pipeline.deep_path import build_attention_packet
+from layered_review_agent.pipeline.intent import IntentResult
+from layered_review_agent.pipeline.mech_scan import MechFindings
+from layered_review_agent.pipeline.risk import RiskResult
 
 
 def _git(repo: Path, *args: str) -> None:
@@ -61,8 +66,65 @@ def test_auth_change_waits_for_human(orch: Orchestrator, tmp_path: Path):
     assert seq["skipped"] is False
     assert seq["puml"].startswith("@startuml")
     assert "sequenceDiagram" in seq["mermaid"]
+    assert any(m.get("hunk_id") for m in (seq.get("messages") or []))
+    packet = next(a["payload"] for a in arts if a["kind"] == "attention_packet")
+    assert packet["critical_path"]
+    assert len(packet["critical_path_anchors"]) == len(packet["critical_path"])
+    assert any(a.get("hunk_id") for a in packet["critical_path_anchors"])
 
     card = orch.advance(card["id"], "finish_review")
     assert card["status"] == "l5_knowledge"
     card = orch.advance(card["id"], "knowledge_ok", note="understood")
     assert card["status"] == "done"
+
+
+def test_packet_drops_invalid_hunk_anchors():
+    class AnchorLlm:
+        def complete_json(self, system: str, user: str) -> dict:
+            return {
+                "critical_path": ["入口", "变换"],
+                "critical_path_anchors": [
+                    {"text": "入口", "hunk_id": "H1"},
+                    {"text": "变换", "hunk_id": "H99"},
+                ],
+                "human_must_judge": [],
+                "attention_summary": "测锚点",
+                "author_quiz": [],
+            }
+
+    diff = DiffSummary(
+        repo_path=Path("."),
+        repo_name="demo",
+        base_ref="main",
+        head_ref="HEAD",
+        mode="branch",
+        title="x",
+        files=["src/auth/login.py"],
+        patch=(
+            "diff --git a/src/auth/login.py b/src/auth/login.py\n"
+            "--- a/src/auth/login.py\n"
+            "+++ b/src/auth/login.py\n"
+            "@@ -1,2 +1,6 @@\n"
+            "+def login():\n"
+            "+    pass\n"
+        ),
+        commit_subject="x",
+    )
+    packet = build_attention_packet(
+        diff,
+        AnchorLlm(),  # type: ignore[arg-type]
+        intent=IntentResult(
+            aligned=True,
+            needs_spec=True,
+            summary="",
+            gaps=[],
+            alignment_table=[],
+            raw={},
+        ),
+        risk=RiskResult(tier="R2", reasons=[], route="deep"),
+        mech=MechFindings(duplicate_helpers=[]),
+    )
+    assert packet["critical_path"] == ["入口", "变换"]
+    assert packet["critical_path_anchors"][0]["hunk_id"] == "H1"
+    assert packet["critical_path_anchors"][1].get("hunk_id") == "H1"
+    assert packet["critical_path_anchors"][1].get("hunk_id") != "H99"

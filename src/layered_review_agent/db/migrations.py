@@ -14,33 +14,43 @@ from layered_review_agent.db.schema import (
 )
 
 
-def _migrate_artifact_kinds_v3(conn: sqlite3.Connection) -> None:
-    """Rebuild card_artifact CHECK to allow code_sequence."""
+def _rebuild_artifact_kinds(conn: sqlite3.Connection, *kinds: str) -> None:
+    """Recreate card_artifact so CHECK allows the given kinds."""
+    kinds_sql = ", ".join(f"'{k}'" for k in kinds)
     conn.execute("PRAGMA foreign_keys=OFF")
     conn.execute(
-        """
-        CREATE TABLE card_artifact_v3 (
+        f"""
+        CREATE TABLE card_artifact_new (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             card_id TEXT NOT NULL REFERENCES review_card(id) ON DELETE CASCADE,
             kind TEXT NOT NULL,
             payload TEXT NOT NULL,
             created_at TEXT NOT NULL,
-            CHECK (kind IN (
-                'diff_summary', 'intent_report', 'risk_report',
-                'mech_findings', 'attention_packet', 'author_quiz',
-                'human_decision', 'code_sequence'
-            ))
+            CHECK (kind IN ({kinds_sql}))
         )
         """
     )
-    conn.execute("INSERT INTO card_artifact_v3 SELECT * FROM card_artifact")
+    conn.execute("INSERT INTO card_artifact_new SELECT * FROM card_artifact")
     conn.execute("DROP TABLE card_artifact")
-    conn.execute("ALTER TABLE card_artifact_v3 RENAME TO card_artifact")
+    conn.execute("ALTER TABLE card_artifact_new RENAME TO card_artifact")
     conn.execute(
         "CREATE INDEX IF NOT EXISTS idx_card_artifact_card "
         "ON card_artifact(card_id, kind)"
     )
     conn.execute("PRAGMA foreign_keys=ON")
+
+
+_KINDS_V3 = (
+    "diff_summary",
+    "intent_report",
+    "risk_report",
+    "mech_findings",
+    "attention_packet",
+    "author_quiz",
+    "human_decision",
+    "code_sequence",
+)
+_KINDS_V4 = _KINDS_V3 + ("recitation_notes",)
 
 
 def utc_now() -> str:
@@ -77,7 +87,9 @@ def init_db(conn: sqlite3.Connection) -> None:
             if version == 2:
                 conn.executescript(MIGRATION_V2)
             elif version == 3:
-                _migrate_artifact_kinds_v3(conn)
+                _rebuild_artifact_kinds(conn, *_KINDS_V3)
+            elif version == 4:
+                _rebuild_artifact_kinds(conn, *_KINDS_V4)
             conn.execute(
                 "INSERT INTO schema_migrations(version, applied_at) VALUES (?, ?)",
                 (version, utc_now()),

@@ -25,6 +25,35 @@ class FakeLlm:
                 criteria_block = user.split(marker, 1)[1].split("\n\n", 1)[0].strip()
                 break
         needs_spec = criteria_block in ("", "(none)", "（无）")
+        if "author recitation transcript" in system:
+            qs = _numbered_questions(user)
+            transcript = ""
+            if "TRANSCRIPT:" in user:
+                transcript = user.split("TRANSCRIPT:", 1)[1].strip()
+            answers = []
+            for q in qs:
+                if transcript:
+                    answers.append(
+                        {
+                            "question": q,
+                            "status": "partial",
+                            "points": ["口述原文已记录（离线未做语义判断）"],
+                            "gap": "FakeLLM 离线：请人工确认是否讲清",
+                        }
+                    )
+                else:
+                    answers.append(
+                        {
+                            "question": q,
+                            "status": "unanswered",
+                            "points": [],
+                            "gap": "口述为空",
+                        }
+                    )
+            return {
+                "summary": "离线整理：已保存口述，请对照复述题人工确认。",
+                "answers": answers,
+            }
         if "diff-scoped code sequence" in system or "code sequence" in system.lower():
             names = _evidence_names(user)
             if len(names) >= 2:
@@ -33,15 +62,22 @@ class FakeLlm:
                 a, b = "Caller", names[0]
             else:
                 a, b = "Caller", "Change"
+            msg: dict[str, Any] = {
+                "from": a,
+                "to": b,
+                "label": "沿 diff 调用",
+                "async": False,
+            }
+            hunk_ids = _hunk_ids_from_user(user)
+            if hunk_ids:
+                msg["hunk_id"] = hunk_ids[0]
             return {
                 "title": "关键路径（离线模板）",
                 "participants": [
                     {"name": a, "kind": "module"},
                     {"name": b, "kind": "module"},
                 ],
-                "messages": [
-                    {"from": a, "to": b, "label": "沿 diff 调用", "async": False},
-                ],
+                "messages": [msg],
                 "collab_edges": [],
                 "notes": "FakeLLM 离线时序：仅使用证据名单中的符号。",
             }
@@ -63,13 +99,23 @@ class FakeLlm:
                     }
                 ],
             }
+        path = [
+            "确认主输入入口",
+            "沿 diff 追踪变换步骤",
+            "检查零值 / 空值 / 最大值边界",
+            "核对各分支的权限判断",
+        ]
+        hunk_ids = _hunk_ids_from_user(user)
+        first = hunk_ids[0] if hunk_ids else None
+        anchors = []
+        for step in path:
+            item: dict[str, Any] = {"text": step}
+            if first:
+                item["hunk_id"] = first
+            anchors.append(item)
         return {
-            "critical_path": [
-                "确认主输入入口",
-                "沿 diff 追踪变换步骤",
-                "检查零值 / 空值 / 最大值边界",
-                "核对各分支的权限判断",
-            ],
+            "critical_path": path,
+            "critical_path_anchors": anchors,
             "human_must_judge": [
                 "是否真正满足产品需求（而非字面提示）？",
                 "失败路径与回滚是否可接受？",
@@ -111,11 +157,43 @@ class OpenAiCompatibleLlm:
         return _parse_json_content(content)
 
 
+def _numbered_questions(user: str) -> list[str]:
+    if "QUESTIONS:" not in user:
+        return []
+    block = user.split("QUESTIONS:", 1)[1]
+    if "TRANSCRIPT:" in block:
+        block = block.split("TRANSCRIPT:", 1)[0]
+    qs: list[str] = []
+    for line in block.splitlines():
+        line = line.strip()
+        m = re.match(r"^\d+\.\s+(.+)$", line)
+        if m:
+            qs.append(m.group(1).strip())
+    return qs
+
+
+def _hunk_ids_from_user(user: str) -> list[str]:
+    if "HUNKS" not in user:
+        return []
+    block = user.split("HUNKS", 1)[1]
+    ids: list[str] = []
+    for line in block.splitlines():
+        line = line.strip()
+        if line.startswith("Diff excerpt"):
+            break
+        m = re.match(r"^- (H\d+)\b", line)
+        if m and m.group(1) not in ids:
+            ids.append(m.group(1))
+    return ids
+
+
 def _evidence_names(user: str) -> list[str]:
     names: list[str] = []
     if "EVIDENCE:" not in user:
         return names
     block = user.split("EVIDENCE:", 1)[1]
+    if "HUNKS" in block:
+        block = block.split("HUNKS", 1)[0]
     for line in block.splitlines():
         line = line.strip()
         if line.startswith("- "):

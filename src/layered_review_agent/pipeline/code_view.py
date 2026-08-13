@@ -8,16 +8,25 @@ from pathlib import Path
 from typing import Any
 
 from layered_review_agent.git_source.diff import DiffSummary, extract_added_symbols
+from layered_review_agent.git_source.hunks import (
+    DiffHunk,
+    backfill_hunk_ids,
+    coerce_hunk_id,
+    format_hunks_for_prompt,
+    parse_hunks,
+)
 from layered_review_agent.llm.client import LlmClient
 from layered_review_agent.pipeline.plantuml import render_png
 
 SYSTEM = (
     "You produce a diff-scoped code sequence for human code review. "
     "Reply JSON with keys: title (str), participants (array of "
-    "{name, kind}), messages (array of {from, to, label, async}), "
+    "{name, kind}), messages (array of {from, to, label, async, hunk_id}), "
     "collab_edges (array of {from, to, label}), notes (str). "
     "kind is actor|module|class|function. async is bool. "
     "Use ONLY participant names from the EVIDENCE list (exact name). "
+    "hunk_id is required when HUNKS is non-empty and MUST be one of "
+    "those ids (H1, H2, …). Do not invent hunk ids. "
     "5 to 9 participants. Messages must follow the critical path. "
     "collab_edges only if 3+ modules interact; otherwise []. "
     "title, label, notes MUST be Simplified Chinese. "
@@ -61,6 +70,7 @@ class CodeView:
     collab_png: str | None = None
     render_error: str | None = None
     evidence: list[dict[str, str]] = field(default_factory=list)
+    hunks: list[dict[str, Any]] = field(default_factory=list)
     error: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
@@ -79,6 +89,7 @@ class CodeView:
             "collab_png": self.collab_png,
             "render_error": self.render_error,
             "evidence": self.evidence,
+            "hunks": self.hunks,
             "error": self.error,
         }
 
@@ -155,17 +166,21 @@ def build_code_view(
         risk_tier=risk_tier, critical_path=path, enabled=enabled
     )
     evidence = extract_evidence(diff)
+    hunks = parse_hunks(diff.patch or "")
+    hunk_dicts = [h.to_dict() for h in hunks]
     if not ok:
         return CodeView(
             skipped=True,
             reason=reason,
             evidence=[e.to_dict() for e in evidence],
+            hunks=hunk_dicts,
         )
     try:
         return _build(
             diff,
             llm,
             evidence=evidence,
+            hunks=hunks,
             critical_path=path,
             reason=reason,
             render_dir=render_dir,
@@ -176,6 +191,7 @@ def build_code_view(
             skipped=True,
             reason="build_failed",
             evidence=[e.to_dict() for e in evidence],
+            hunks=hunk_dicts,
             error=str(exc)[:500],
         )
 
@@ -185,19 +201,24 @@ def _build(
     llm: LlmClient,
     *,
     evidence: list[EvidenceItem],
+    hunks: list[DiffHunk],
     critical_path: list[str],
     reason: str,
     render_dir: Path | None,
     card_id: str,
 ) -> CodeView:
     allowed = {e.name: e for e in evidence}
+    allowed_hunks = {h.hunk_id for h in hunks}
     raw: dict[str, Any] = {}
     if evidence:
-        user = _user_prompt(diff, evidence, critical_path)
+        user = _user_prompt(diff, evidence, critical_path, hunks)
         raw = llm.complete_json(SYSTEM, user)
-    participants, messages, edges = _sanitize(raw, allowed)
+    participants, messages, edges = _sanitize(raw, allowed, allowed_hunks)
     if len(participants) < 2 or not messages:
-        participants, messages, edges = _fallback(evidence, critical_path)
+        participants, messages, edges = _fallback(
+            evidence, critical_path, hunks
+        )
+    messages = backfill_hunk_ids(messages, hunks)
     title = str(raw.get("title") or "").strip() or (diff.commit_subject or "关键路径")
     notes = str(raw.get("notes") or "").strip()
     puml = to_plantuml(title, participants, messages)
@@ -218,6 +239,7 @@ def _build(
         mermaid=mermaid,
         collab_puml=collab_puml,
         evidence=[e.to_dict() for e in evidence],
+        hunks=[h.to_dict() for h in hunks],
     )
     if render_dir is not None:
         _maybe_render(view, render_dir, card_id)
@@ -225,7 +247,10 @@ def _build(
 
 
 def _user_prompt(
-    diff: DiffSummary, evidence: list[EvidenceItem], critical_path: list[str]
+    diff: DiffSummary,
+    evidence: list[EvidenceItem],
+    critical_path: list[str],
+    hunks: list[DiffHunk],
 ) -> str:
     ev_lines = "\n".join(
         f"- {e.name} [{e.kind}] {e.source}" for e in evidence
@@ -238,12 +263,16 @@ def _user_prompt(
         f"Files:\n{files}\n\n"
         f"CRITICAL_PATH:\n{path_lines}\n\n"
         f"EVIDENCE:\n{ev_lines}\n\n"
+        f"HUNKS (use only these hunk_id values):\n"
+        f"{format_hunks_for_prompt(hunks)}\n\n"
         f"Diff excerpt:\n{(diff.patch or '')[:4000]}"
     )
 
 
 def _sanitize(
-    raw: dict[str, Any], allowed: dict[str, EvidenceItem]
+    raw: dict[str, Any],
+    allowed: dict[str, EvidenceItem],
+    allowed_hunks: set[str],
 ) -> tuple[list[dict[str, str]], list[dict[str, Any]], list[dict[str, str]]]:
     lookup = {k.lower(): k for k in allowed}
 
@@ -279,14 +308,16 @@ def _sanitize(
         if src is None or dst is None or src == dst:
             continue
         label = str(row.get("label") or "调用").strip()[:80]
-        messages.append(
-            {
-                "from": src,
-                "to": dst,
-                "label": label,
-                "async": bool(row.get("async")),
-            }
-        )
+        msg: dict[str, Any] = {
+            "from": src,
+            "to": dst,
+            "label": label,
+            "async": bool(row.get("async")),
+        }
+        hid = coerce_hunk_id(row.get("hunk_id"), allowed_hunks)
+        if hid:
+            msg["hunk_id"] = hid
+        messages.append(msg)
         used.add(src)
         used.add(dst)
 
@@ -315,7 +346,9 @@ def _sanitize(
 
 
 def _fallback(
-    evidence: list[EvidenceItem], critical_path: list[str]
+    evidence: list[EvidenceItem],
+    critical_path: list[str],
+    hunks: list[DiffHunk] | None = None,
 ) -> tuple[list[dict[str, str]], list[dict[str, Any]], list[dict[str, str]]]:
     names = evidence[:6]
     if not names:
@@ -325,32 +358,33 @@ def _fallback(
             [],
         )
     labels = [s[:40] for s in critical_path[: max(1, len(names) - 1)]] or ["修改"]
+    first_hunk = hunks[0].hunk_id if hunks else None
+
+    def _msg(src: str, dst: str, label: str) -> dict[str, Any]:
+        row: dict[str, Any] = {
+            "from": src,
+            "to": dst,
+            "label": label,
+            "async": False,
+        }
+        if first_hunk:
+            row["hunk_id"] = first_hunk
+        return row
+
     if len(names) == 1:
         return (
             [
                 {"name": "Caller", "kind": "actor"},
                 {"name": names[0].name, "kind": names[0].kind},
             ],
-            [
-                {
-                    "from": "Caller",
-                    "to": names[0].name,
-                    "label": labels[0],
-                    "async": False,
-                }
-            ],
+            [_msg("Caller", names[0].name, labels[0])],
             [],
         )
     parts = [{"name": e.name, "kind": e.kind} for e in names]
     messages: list[dict[str, Any]] = []
     for i in range(len(names) - 1):
         messages.append(
-            {
-                "from": names[i].name,
-                "to": names[i + 1].name,
-                "label": labels[i % len(labels)],
-                "async": False,
-            }
+            _msg(names[i].name, names[i + 1].name, labels[i % len(labels)])
         )
     edges: list[dict[str, str]] = []
     modules = [e for e in names if e.kind in {"module", "class"}]

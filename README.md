@@ -10,7 +10,7 @@
 | L2 Intent | 验收标准 ↔ 变更意图（LLM 或 FakeLLM） |
 | L3 Risk | R0–R3 路径/关键词分级与路由 |
 | L4 Review | 机械扫描 + Human Attention Packet |
-| L5 Knowledge | 作者复述确认后方可 Done |
+| L5 Knowledge | 作者口述（输入法语音）→ LLM 整理要点 → 复述确认后方可 Done |
 
 R0（文档/锁文件等）在 Gate 通过后自动 Done；R2/R3 进入 Waiting Human 精读。L4 对 R2/R3（以及关键路径 ≥ 3 步的 R1）生成 **diff 范围时序图**（PlantUML + 看板内 Mermaid），不新增看板列。
 
@@ -49,7 +49,7 @@ uv run layered-review-agent serve
 2. 选择 `dirty`（工作区）或 `branch`（base…head）  
 3. **导入** → 卡片出现在 Inbox  
 4. 点 **Run** 自动推进到下一人工闸门或 Done/Blocked  
-5. Waiting Human：点 **完成精读**；L5：点 **作者已复述** / **讲不清**
+5. Waiting Human：点 **完成精读**；L5：用输入法语音把口述打进文本框 → **整理要点** → **作者已复述** / **讲不清**
 
 ## 测试
 

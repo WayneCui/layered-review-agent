@@ -66,6 +66,10 @@ class RunBatchBody(BaseModel):
     concurrency: int | None = None
 
 
+class RecitationBody(BaseModel):
+    transcript: str
+
+
 def create_app(config: AgentConfig | None = None) -> FastAPI:
     cfg = config or load_config()
     cfg.data_dir.mkdir(parents=True, exist_ok=True)
@@ -287,6 +291,22 @@ def create_app(config: AgentConfig | None = None) -> FastAPI:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         return {"card": card}
 
+    @app.post("/api/cards/{card_id}/recitation")
+    def save_recitation(card_id: str, body: RecitationBody) -> dict[str, Any]:
+        if repo.get_card(card_id) is None:
+            raise HTTPException(status_code=404, detail="card not found")
+        try:
+            notes = orch.save_recitation(card_id, body.transcript)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except KeyError:
+            raise HTTPException(status_code=404, detail="card not found") from None
+        return {
+            "card": repo.get_card(card_id),
+            "recitation": notes,
+            "artifacts": repo.list_artifacts(card_id),
+        }
+
     @app.post("/api/cards/{card_id}/block")
     def block_card(card_id: str, body: BlockBody) -> dict[str, Any]:
         if repo.get_card(card_id) is None:
@@ -299,7 +319,10 @@ def create_app(config: AgentConfig | None = None) -> FastAPI:
 
     @app.get("/")
     def index() -> FileResponse:
-        return FileResponse(static_dir / "index.html")
+        return FileResponse(
+            static_dir / "index.html",
+            headers={"Cache-Control": "no-store"},
+        )
 
     if static_dir.is_dir():
         app.mount("/static", StaticFiles(directory=str(static_dir)), name="static")

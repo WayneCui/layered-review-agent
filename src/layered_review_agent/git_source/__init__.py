@@ -8,6 +8,13 @@ from layered_review_agent.git_source.diff import (
     extract_added_symbols,
     resolve_repo,
 )
+from layered_review_agent.git_source.hunks import (
+    DiffHunk,
+    backfill_hunk_ids,
+    coerce_hunk_id,
+    format_hunks_for_prompt,
+    parse_hunks,
+)
 from layered_review_agent.git_source.refs import (
     CommitInfo,
     commit_parent,
@@ -17,13 +24,18 @@ from layered_review_agent.git_source.refs import (
 
 __all__ = [
     "CommitInfo",
+    "DiffHunk",
     "DiffSummary",
     "GitSourceError",
+    "backfill_hunk_ids",
+    "coerce_hunk_id",
     "collect_diff",
     "commit_parent",
     "default_base_ref",
     "extract_added_symbols",
+    "format_hunks_for_prompt",
     "list_branches",
     "list_commits",
+    "parse_hunks",
     "resolve_repo",
 ]
