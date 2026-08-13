@@ -6,7 +6,7 @@
 <title>Layered Review Agent</title>
 <script src="https://unpkg.com/vue@3.5.13/dist/vue.global.prod.js"></script>
 <script src="https://unpkg.com/mermaid@11.4.1/dist/mermaid.min.js"></script>
-<link rel="stylesheet" href="/static/styles.css?v=cv-1">
+<link rel="stylesheet" href="/static/styles.css?v=quiz-1">
 </head>
 <body>
 <div id="app">
@@ -427,18 +427,6 @@
               </ol>
             </div>
 
-            <div v-if="(artifactFields('attention_packet').author_quiz || []).length">
-              <div class="artifact-kind sub">作者复述题</div>
-              <ol class="check-list">
-                <li v-for="(q, i) in artifactFields('attention_packet').author_quiz" :key="i">
-                  <label>
-                    <input type="checkbox" :checked="(checklist.author_quiz || [])[i] || false" @change="toggleCheck('author_quiz', i)">
-                    <span :class="{ done: (checklist.author_quiz || [])[i] }">{{ q }}</span>
-                  </label>
-                </li>
-              </ol>
-            </div>
-
             <details v-if="hasMore('attention_packet', ['attention_summary','failure_story','risk_tier','merge_gate','merge_gate_zh','critical_path','critical_path_anchors','path_coverage','trust','human_must_judge','author_quiz'])" class="file-toggle">
               <summary>原始 JSON</summary>
               <pre class="mono small">{{ pretty(artifactOther('attention_packet', ['attention_summary','failure_story','risk_tier','merge_gate','merge_gate_zh','critical_path','critical_path_anchors','path_coverage','trust','human_must_judge','author_quiz'])) }}</pre>
@@ -599,6 +587,6 @@
     </div>
   </aside>
 </div>
-<script src="/static/app.js?v=cv-1"></script>
+<script src="/static/app.js?v=quiz-1"></script>
 </body>
 </html>
