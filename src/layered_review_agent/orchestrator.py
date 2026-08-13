@@ -28,6 +28,40 @@ from layered_review_agent.pipeline.risk import classify_risk
 from layered_review_agent.pipeline.code_view import build_code_view
 from layered_review_agent.state import machine as st
 
+_TITLE_MAX = 72
+
+
+def _first_line(text: str) -> str:
+    for raw in (text or "").splitlines():
+        line = raw.strip()
+        if line:
+            return line
+    return ""
+
+
+def _normalize_title(text: str) -> str:
+    t = (text or "").strip()
+    if not t:
+        return ""
+    if len(t) > _TITLE_MAX:
+        return t[: _TITLE_MAX - 1] + "…"
+    return t
+
+
+def _card_title(
+    title: str | None,
+    acceptance_criteria: str,
+    diff: DiffSummary,
+) -> str:
+    custom = _normalize_title(title or "")
+    if custom:
+        return custom
+    if diff.mode == "dirty":
+        spec = _normalize_title(_first_line(acceptance_criteria))
+        if spec:
+            return spec
+    return diff.title
+
 
 @dataclass
 class Orchestrator:
@@ -61,7 +95,7 @@ class Orchestrator:
                 base_ref=diff.base_ref,
                 head_ref=diff.head_ref,
                 mode=diff.mode,
-                title=title or diff.title,
+                title=_card_title(title, acceptance_criteria, diff),
                 acceptance_criteria=acceptance_criteria,
                 batch_id=batch_id,
                 loc_stats=diff.to_stats(),
@@ -176,6 +210,24 @@ class Orchestrator:
             base_ref=card["base_ref"] if card["mode"] == "branch" else None,
             head_ref=card["head_ref"] if card["mode"] == "branch" else "HEAD",
         )
+
+    def update_title(self, card_id: str, title: str) -> dict[str, Any]:
+        """Rename the card. Empty title restores the mechanical default.
+
+        Does not move the card or re-run layers.
+        """
+        card = self.repo.get_card(card_id)
+        if card is None:
+            raise KeyError(card_id)
+        text = _normalize_title(title)
+        if not text:
+            diff = self._load_diff(card)
+            text = _card_title(None, card.get("acceptance_criteria") or "", diff)
+        if text == (card.get("title") or ""):
+            return card
+        card = self.repo.update_fields(card_id, title=text)
+        self.repo.log_event(card_id, "title_update", text)
+        return card
 
     def update_spec(self, card_id: str, acceptance_criteria: str) -> dict[str, Any]:
         """Persist spec. Re-run L2 only when an intent_report already exists.

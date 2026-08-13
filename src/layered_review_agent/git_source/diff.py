@@ -13,6 +13,25 @@ class GitSourceError(RuntimeError):
     pass
 
 
+_DIRTY_TITLE_NAMES = 2
+_DIRTY_TITLE_MAX = 72
+
+
+def dirty_card_title(files: list[str]) -> str:
+    """Short kanban title from changed files. No repo name, no LLM."""
+    names = [Path(p).name for p in files if str(p).strip()]
+    if not names:
+        return "未提交变更"
+    shown = names[:_DIRTY_TITLE_NAMES]
+    extra = len(names) - len(shown)
+    text = " · ".join(shown)
+    if extra:
+        text += f" +{extra}"
+    if len(text) > _DIRTY_TITLE_MAX:
+        return text[: _DIRTY_TITLE_MAX - 1] + "…"
+    return text
+
+
 @dataclass
 class DiffSummary:
     repo_path: Path
@@ -153,7 +172,7 @@ def collect_diff(
         subject = "Uncommitted local changes"
         base = "WORKING_TREE"
         head = "DIRTY"
-        title = f"{name}: dirty working tree ({len(files)} files)"
+        title = dirty_card_title(files)
     else:
         base = base_ref or default_base_ref(repo)
         head = head_ref or "HEAD"

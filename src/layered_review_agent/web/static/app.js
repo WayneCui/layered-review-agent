@@ -14,6 +14,7 @@ createApp({
     const checklist = ref({});
     const recitationTranscript = ref("");
     const specDraft = ref("");
+    const titleDraft = ref("");
     const branches = ref([]);
     const commits = ref([]);
     const commitsLoading = ref(false);
@@ -25,6 +26,7 @@ createApp({
       commit_sha: "",
       acceptance_criteria: "",
       spec_mode: "shared",
+      title: "",
     });
     let timer = null;
 
@@ -147,6 +149,9 @@ createApp({
           acceptance_criteria: form.value.acceptance_criteria,
           spec_mode: form.value.spec_mode || "shared",
         };
+        if ((form.value.title || "").trim()) {
+          body.title = form.value.title.trim();
+        }
         if (form.value.mode === "branch") {
           body.base_ref = form.value.base_ref || null;
           body.head_ref = form.value.head_ref || "HEAD";
@@ -281,6 +286,7 @@ createApp({
         detail.value = await api(`/api/cards/${id}`);
         checklist.value = detail.value.checklist || {};
         specDraft.value = (detail.value.card && detail.value.card.acceptance_criteria) || "";
+        titleDraft.value = (detail.value.card && detail.value.card.title) || "";
         const rec = latestArtifact("recitation_notes");
         recitationTranscript.value =
           (rec && rec.payload && rec.payload.transcript) || "";
@@ -290,6 +296,31 @@ createApp({
         await renderMermaid();
       } catch (e) {
         error.value = String(e.message || e);
+      }
+    }
+
+    function titleUnchanged() {
+      const now = (titleDraft.value || "").trim();
+      const saved = ((detail.value && detail.value.card.title) || "").trim();
+      return now === saved;
+    }
+
+    async function saveTitle() {
+      if (!detail.value) return;
+      busy.value = true;
+      error.value = "";
+      try {
+        const id = detail.value.card.id;
+        detail.value = await api(`/api/cards/${id}/title`, {
+          method: "POST",
+          body: JSON.stringify({ title: titleDraft.value }),
+        });
+        titleDraft.value = (detail.value.card && detail.value.card.title) || "";
+        await refresh();
+      } catch (e) {
+        error.value = String(e.message || e);
+      } finally {
+        busy.value = false;
       }
     }
 
@@ -770,6 +801,9 @@ createApp({
       organizeRecitation,
       saveSpec,
       specUnchanged,
+      titleDraft,
+      titleUnchanged,
+      saveTitle,
       recitationStatusClass,
     };
   },

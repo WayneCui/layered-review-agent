@@ -6,7 +6,7 @@
 <title>Layered Review Agent</title>
 <script src="https://unpkg.com/vue@3.5.13/dist/vue.global.prod.js"></script>
 <script src="https://unpkg.com/mermaid@11.4.1/dist/mermaid.min.js"></script>
-<link rel="stylesheet" href="/static/styles.css?v=idea-1">
+<link rel="stylesheet" href="/static/styles.css?v=title-2">
 </head>
 <body>
 <div id="app">
@@ -65,6 +65,14 @@
         <option value="shared">共用这段</option>
         <option value="per_commit">每卡用 commit 全文</option>
       </select>
+    </label>
+    <label>卡片标题
+      <input
+        v-model="form.title"
+        maxlength="72"
+        placeholder="可选自定义；留空用文件名或提交说明"
+        spellcheck="false"
+      >
     </label>
     <label class="grow">验收标准 / Agent prompt / 规格摘录
       <textarea
@@ -166,7 +174,19 @@
   <aside class="drawer" v-if="detail" @click.self="detail = null">
     <div class="drawer-panel" :class="{ full: drawerFull }">
       <div class="drawer-head">
-        <h2>{{ detail.card.title }}</h2>
+        <div class="title-edit">
+          <input
+            v-model="titleDraft"
+            maxlength="72"
+            spellcheck="false"
+            @keydown.enter.prevent="saveTitle"
+          >
+          <button
+            class="btn sm"
+            @click="saveTitle"
+            :disabled="busy || titleUnchanged()"
+          >保存标题</button>
+        </div>
         <div class="drawer-tools">
           <button class="icon-btn" @click="toggleDrawerFull">
             {{ drawerFull ? '还原' : '最大化' }}
@@ -627,6 +647,6 @@
     </div>
   </aside>
 </div>
-<script src="/static/app.js?v=idea-1"></script>
+<script src="/static/app.js?v=title-2"></script>
 </body>
 </html>
