@@ -31,6 +31,7 @@ class CardRepository:
         mode: str,
         title: str,
         acceptance_criteria: str = "",
+        batch_id: str = "",
         loc_stats: dict[str, Any] | None = None,
         status: str = "inbox",
     ) -> dict[str, Any]:
@@ -42,9 +43,9 @@ class CardRepository:
                 """
                 INSERT INTO review_card(
                     id, repo_path, repo_name, base_ref, head_ref, mode, title,
-                    status, risk_tier, block_reason, acceptance_criteria, loc_stats,
-                    created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?)
+                    status, risk_tier, block_reason, acceptance_criteria, batch_id,
+                    loc_stats, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?, ?)
                 """,
                 (
                     card_id,
@@ -56,6 +57,7 @@ class CardRepository:
                     title,
                     status,
                     acceptance_criteria,
+                    batch_id,
                     stats,
                     now,
                     now,
@@ -208,6 +210,32 @@ class CardRepository:
                 "created_at": row["created_at"],
             }
 
+    def latest_payloads(self, kind: str) -> dict[str, dict[str, Any]]:
+        """Map card_id → latest artifact payload for a kind."""
+        with self._lock:
+            rows = self.conn.execute(
+                """
+                SELECT a.card_id, a.payload
+                FROM card_artifact a
+                INNER JOIN (
+                    SELECT card_id, MAX(id) AS max_id
+                    FROM card_artifact
+                    WHERE kind = ?
+                    GROUP BY card_id
+                ) t ON a.id = t.max_id
+                """,
+                (kind,),
+            ).fetchall()
+            out: dict[str, dict[str, Any]] = {}
+            for r in rows:
+                try:
+                    payload = json.loads(r["payload"])
+                except json.JSONDecodeError:
+                    continue
+                if isinstance(payload, dict):
+                    out[r["card_id"]] = payload
+            return out
+
     def add_event(
         self,
         card_id: str,
@@ -285,6 +313,7 @@ class CardRepository:
             "risk_tier": row["risk_tier"],
             "block_reason": row["block_reason"],
             "acceptance_criteria": row["acceptance_criteria"],
+            "batch_id": row["batch_id"] if "batch_id" in row.keys() else "",
             "loc_stats": json.loads(row["loc_stats"] or "{}"),
             "created_at": row["created_at"],
             "updated_at": row["updated_at"],

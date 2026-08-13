@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 PRAGMAS = (
     "PRAGMA journal_mode=WAL;",
@@ -28,6 +28,7 @@ CREATE TABLE IF NOT EXISTS review_card (
     risk_tier TEXT,
     block_reason TEXT,
     acceptance_criteria TEXT NOT NULL DEFAULT '',
+    batch_id TEXT NOT NULL DEFAULT '',
     loc_stats TEXT NOT NULL DEFAULT '{}',
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
@@ -39,6 +40,7 @@ CREATE TABLE IF NOT EXISTS review_card (
 );
 
 CREATE INDEX IF NOT EXISTS idx_review_card_status ON review_card(status);
+CREATE INDEX IF NOT EXISTS idx_review_card_batch ON review_card(batch_id);
 
 CREATE TABLE IF NOT EXISTS card_artifact (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -90,4 +92,9 @@ CREATE TABLE IF NOT EXISTS checklist_item (
     PRIMARY KEY (card_id, section, item_idx),
     CHECK (section IN ('critical_path', 'human_must_judge', 'author_quiz'))
 );
+"""
+
+MIGRATION_V5 = """
+ALTER TABLE review_card ADD COLUMN batch_id TEXT NOT NULL DEFAULT '';
+CREATE INDEX IF NOT EXISTS idx_review_card_batch ON review_card(batch_id);
 """

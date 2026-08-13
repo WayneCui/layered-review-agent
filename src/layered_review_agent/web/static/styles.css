@@ -57,6 +57,28 @@ header {
   padding: 4px 10px; cursor: pointer; color: #44403c;
 }
 .error { color: #9f1239; padding: 6px 16px; }
+.pattern-banner {
+  margin: 8px 16px 0;
+  padding: 8px 10px;
+  background: #fff7ed;
+  border: 1px solid #fed7aa;
+  border-radius: 8px;
+  max-height: 132px;
+  overflow-y: auto;
+}
+.pattern-banner .pattern-head {
+  font-size: 12px; font-weight: 600; color: #9a3412; margin-bottom: 4px;
+}
+.pattern-banner ul { list-style: none; }
+.pattern-banner li { font-size: 12px; color: #44403c; padding: 1px 0; }
+.pattern-banner code {
+  font-size: 11px; background: #ffedd5; padding: 0 4px; border-radius: 3px;
+}
+.pattern-banner button.card-jump {
+  background: none; border: none; color: #9a3412;
+  text-decoration: underline; cursor: pointer; font-size: 12px;
+  padding: 0 4px;
+}
 .board {
   flex: 1; display: flex; gap: 10px; padding: 12px 16px;
   overflow-x: auto; overflow-y: hidden;
@@ -122,6 +144,7 @@ header {
 .trust.mech { background: #f1f5f9; color: #334155; }
 .trust.llm { background: #faf5ff; color: #6b21a8; }
 .trust.human { background: #fff7ed; color: #9a3412; }
+.muted { color: #78716c; margin-bottom: 8px; }
 .spec-preview {
   white-space: pre-wrap; font-size: 12px; color: #44403c;
   background: #fafaf9; border: 1px solid #e7e2d6; border-radius: 6px;

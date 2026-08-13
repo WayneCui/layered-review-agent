@@ -3,6 +3,7 @@ const { createApp, ref, onMounted, onUnmounted, nextTick } = Vue;
 createApp({
   setup() {
     const columns = ref([]);
+    const patterns = ref([]);
     const meta = ref({ llm_enabled: false, max_loc: 400 });
     const busy = ref(false);
     const error = ref("");
@@ -165,6 +166,7 @@ createApp({
       try {
         const board = await api("/api/board");
         columns.value = board.columns || [];
+        patterns.value = board.patterns || [];
         error.value = "";
       } catch (e) {
         error.value = String(e.message || e);
@@ -505,6 +507,14 @@ createApp({
       );
     }
 
+    function cardTitle(id) {
+      for (const col of columns.value) {
+        const found = (col.cards || []).find((c) => c.id === id);
+        if (found) return found.title || id;
+      }
+      return id;
+    }
+
     onMounted(async () => {
       if (window.mermaid) {
         window.mermaid.initialize({
@@ -523,6 +533,7 @@ createApp({
 
     return {
       columns,
+      patterns,
       meta,
       busy,
       error,
@@ -561,6 +572,7 @@ createApp({
       canRun,
       canBlock,
       riskClass,
+      cardTitle,
       pretty,
       latestArtifact,
       artifactFields,

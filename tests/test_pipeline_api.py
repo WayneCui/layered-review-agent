@@ -59,6 +59,7 @@ def test_import_dirty_into_inbox(orch: Orchestrator, git_repo: Path):
     card = orch.import_card(repo_path=str(git_repo), mode="dirty")
     assert card["status"] == "inbox"
     assert card["repo_name"] == "demo"
+    assert card["batch_id"] == ""
     assert card["loc_stats"]["file_count"] >= 1
     board = orch.repo.board()
     assert any(c["id"] == card["id"] for c in board["inbox"])

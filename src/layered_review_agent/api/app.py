@@ -22,6 +22,7 @@ from layered_review_agent.git_source import (
     list_commits,
 )
 from layered_review_agent.orchestrator import Orchestrator
+from layered_review_agent.pipeline.board_patterns import aggregate_batch_patterns
 from layered_review_agent.state.machine import BOARD_COLUMNS, COLUMN_LABELS
 
 
@@ -108,6 +109,8 @@ def create_app(config: AgentConfig | None = None) -> FastAPI:
     @app.get("/api/board")
     def board() -> dict[str, Any]:
         columns = repo.board()
+        cards = [c for col in BOARD_COLUMNS for c in columns.get(col, [])]
+        findings = repo.latest_payloads("mech_findings")
         return {
             "columns": [
                 {
@@ -116,7 +119,8 @@ def create_app(config: AgentConfig | None = None) -> FastAPI:
                     "cards": columns.get(c, []),
                 }
                 for c in BOARD_COLUMNS
-            ]
+            ],
+            "patterns": aggregate_batch_patterns(cards, findings),
         }
 
     @app.get("/api/git/branches")

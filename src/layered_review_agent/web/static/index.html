@@ -6,7 +6,7 @@
 <title>Layered Review Agent</title>
 <script src="https://unpkg.com/vue@3.5.13/dist/vue.global.prod.js"></script>
 <script src="https://unpkg.com/mermaid@11.4.1/dist/mermaid.min.js"></script>
-<link rel="stylesheet" href="/static/styles.css?v=p3-1">
+<link rel="stylesheet" href="/static/styles.css?v=p4-1">
 </head>
 <body>
 <div id="app">
@@ -72,6 +72,26 @@
   </section>
 
   <p v-if="error" class="error">{{ error }}</p>
+
+  <section class="pattern-banner" v-if="patterns.length">
+    <div class="pattern-head">
+      同批跨卡信号 <span class="trust mech">机械</span>
+    </div>
+    <ul>
+      <li v-for="(p, i) in patterns" :key="i">
+        {{ p.signal_zh || p.signal }}
+        <code>{{ p.symbol }}</code>
+        出现在
+        <button
+          type="button"
+          class="card-jump"
+          v-for="id in p.card_ids"
+          :key="id"
+          @click="openCard(id)"
+        >{{ cardTitle(id) }}</button>
+      </li>
+    </ul>
+  </section>
 
   <main class="board">
     <div class="column" v-for="col in columns" :key="col.id">
@@ -535,6 +555,6 @@
     </div>
   </aside>
 </div>
-<script src="/static/app.js?v=p3-1"></script>
+<script src="/static/app.js?v=p4-1"></script>
 </body>
 </html>

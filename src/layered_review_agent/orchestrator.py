@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from layered_review_agent.config import AgentConfig
-from layered_review_agent.db.repository import CardRepository
+from layered_review_agent.db.repository import CardRepository, new_id
 from layered_review_agent.git_source.diff import DiffSummary, collect_diff
 from layered_review_agent.git_source.refs import commit_parent, list_commits
 from layered_review_agent.llm.client import LlmClient, build_llm
@@ -44,6 +44,7 @@ class Orchestrator:
         head_ref: str = "HEAD",
         acceptance_criteria: str = "",
         title: str | None = None,
+        batch_id: str = "",
     ) -> dict[str, Any]:
         diff = collect_diff(
             repo_path, mode=mode, base_ref=base_ref, head_ref=head_ref
@@ -57,6 +58,7 @@ class Orchestrator:
                 mode=diff.mode,
                 title=title or diff.title,
                 acceptance_criteria=acceptance_criteria,
+                batch_id=batch_id,
                 loc_stats=diff.to_stats(),
                 status=st.INBOX,
             )
@@ -95,6 +97,7 @@ class Orchestrator:
         )
         if not commits:
             return []
+        batch_id = new_id()
         cards: list[dict[str, Any]] = []
         for c in commits:
             parent = commit_parent(repo_path, c.sha)
@@ -105,6 +108,7 @@ class Orchestrator:
                 head_ref=c.sha,
                 acceptance_criteria=acceptance_criteria,
                 title=c.subject,
+                batch_id=batch_id,
             )
             cards.append(card)
         return cards
