@@ -32,14 +32,6 @@ from layered_review_agent.state import machine as st
 _TITLE_MAX = 72
 
 
-def _first_line(text: str) -> str:
-    for raw in (text or "").splitlines():
-        line = raw.strip()
-        if line:
-            return line
-    return ""
-
-
 def _normalize_title(text: str) -> str:
     t = (text or "").strip()
     if not t:
@@ -49,19 +41,8 @@ def _normalize_title(text: str) -> str:
     return t
 
 
-def _card_title(
-    title: str | None,
-    acceptance_criteria: str,
-    diff: DiffSummary,
-) -> str:
-    custom = _normalize_title(title or "")
-    if custom:
-        return custom
-    if diff.mode == "dirty":
-        spec = _normalize_title(_first_line(acceptance_criteria))
-        if spec:
-            return spec
-    return diff.title
+def _card_title(title: str | None, diff: DiffSummary) -> str:
+    return _normalize_title(title or "") or diff.title
 
 
 @dataclass
@@ -96,7 +77,7 @@ class Orchestrator:
                 base_ref=diff.base_ref,
                 head_ref=diff.head_ref,
                 mode=diff.mode,
-                title=_card_title(title, acceptance_criteria, diff),
+                title=_card_title(title, diff),
                 acceptance_criteria=acceptance_criteria,
                 batch_id=batch_id,
                 loc_stats=diff.to_stats(),
@@ -223,7 +204,7 @@ class Orchestrator:
         text = _normalize_title(title)
         if not text:
             diff = self._load_diff(card)
-            text = _card_title(None, card.get("acceptance_criteria") or "", diff)
+            text = _card_title(None, diff)
         if text == (card.get("title") or ""):
             return card
         card = self.repo.update_fields(card_id, title=text)

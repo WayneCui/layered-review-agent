@@ -58,7 +58,7 @@ def orch(tmp_path: Path) -> Orchestrator:
 def test_import_dirty_into_inbox(orch: Orchestrator, git_repo: Path):
     card = orch.import_card(repo_path=str(git_repo), mode="dirty")
     assert card["status"] == "inbox"
-    assert card["title"] == "README.md"
+    assert card["title"] == "demo: dirty working tree (1 files)"
     assert card["repo_name"] == "demo"
     assert card["batch_id"] == ""
     assert card["loc_stats"]["file_count"] >= 1
@@ -76,7 +76,7 @@ def test_custom_title_then_clear_restores_mechanical(orch: Orchestrator, git_rep
     assert card["title"] == "改个名字"
     assert card["status"] == "inbox"
     card = orch.update_title(card["id"], "   ")
-    assert card["title"] == "README.md"
+    assert card["title"] == "demo: dirty working tree (1 files)"
 
 
 def test_delete_card_removes_row_and_artifacts(orch: Orchestrator, git_repo: Path):
