@@ -6,7 +6,7 @@
 <title>Layered Review Agent</title>
 <script src="https://unpkg.com/vue@3.5.13/dist/vue.global.prod.js"></script>
 <script src="https://unpkg.com/mermaid@11.4.1/dist/mermaid.min.js"></script>
-<link rel="stylesheet" href="/static/styles.css?v=title-2">
+<link rel="stylesheet" href="/static/styles.css?v=del-1">
 </head>
 <body>
 <div id="app">
@@ -165,6 +165,11 @@
               @click="blockCard(card.id)"
               :disabled="busy"
             >阻断</button>
+            <button
+              class="btn sm outline"
+              @click="deleteCard(card.id)"
+              :disabled="busy"
+            >删除</button>
           </div>
         </article>
       </div>
@@ -647,6 +652,6 @@
     </div>
   </aside>
 </div>
-<script src="/static/app.js?v=title-2"></script>
+<script src="/static/app.js?v=del-1"></script>
 </body>
 </html>

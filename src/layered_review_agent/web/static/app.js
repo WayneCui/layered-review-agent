@@ -264,6 +264,28 @@ createApp({
       }
     }
 
+    async function deleteCard(id) {
+      const title = (columns.value || [])
+        .flatMap((c) => c.cards || [])
+        .concat(detail.value && detail.value.card ? [detail.value.card] : [])
+        .find((c) => c && c.id === id);
+      const label = (title && title.title) || id;
+      if (!window.confirm("删除卡片「" + label + "」？产物一并去掉，不可恢复。")) {
+        return;
+      }
+      busy.value = true;
+      error.value = "";
+      try {
+        await api(`/api/cards/${id}`, { method: "DELETE" });
+        if (detail.value && detail.value.card.id === id) detail.value = null;
+        await refresh();
+      } catch (e) {
+        error.value = String(e.message || e);
+      } finally {
+        busy.value = false;
+      }
+    }
+
     async function blockCard(id) {
       const reason = window.prompt("阻断原因", "manual block");
       if (!reason) return;
@@ -767,6 +789,7 @@ createApp({
       runCard,
       advance,
       blockCard,
+      deleteCard,
       openCard,
       loadFullDiff,
       toggleDrawerFull,

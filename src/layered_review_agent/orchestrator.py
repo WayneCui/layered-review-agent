@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shutil
 import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
@@ -576,6 +577,16 @@ class Orchestrator:
             raise ValueError("transcript required")
         self.repo.add_artifact(card_id, "recitation_notes", result.to_dict())
         return result.to_dict()
+
+    def delete_card(self, card_id: str) -> None:
+        """Remove a card and its on-disk code views. Missing card is KeyError."""
+        card = self.repo.get_card(card_id)
+        if card is None:
+            raise KeyError(card_id)
+        self.repo.delete_card(card_id)
+        view_dir = self.config.data_dir / "code_views" / card_id
+        if view_dir.is_dir():
+            shutil.rmtree(view_dir, ignore_errors=True)
 
     def block(self, card_id: str, reason: str) -> dict[str, Any]:
         card = self.repo.get_card(card_id)

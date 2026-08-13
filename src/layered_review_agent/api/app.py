@@ -406,6 +406,16 @@ def create_app(config: AgentConfig | None = None) -> FastAPI:
             "artifacts": repo.list_artifacts(card_id),
         }
 
+    @app.delete("/api/cards/{card_id}")
+    def delete_card(card_id: str) -> dict[str, Any]:
+        if repo.get_card(card_id) is None:
+            raise HTTPException(status_code=404, detail="card not found")
+        try:
+            orch.delete_card(card_id)
+        except KeyError:
+            raise HTTPException(status_code=404, detail="card not found") from None
+        return {"ok": True, "id": card_id}
+
     @app.post("/api/cards/{card_id}/block")
     def block_card(card_id: str, body: BlockBody) -> dict[str, Any]:
         if repo.get_card(card_id) is None:

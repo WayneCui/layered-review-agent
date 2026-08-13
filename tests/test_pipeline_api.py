@@ -79,6 +79,18 @@ def test_custom_title_then_clear_restores_mechanical(orch: Orchestrator, git_rep
     assert card["title"] == "README.md"
 
 
+def test_delete_card_removes_row_and_artifacts(orch: Orchestrator, git_repo: Path):
+    card = orch.import_card(repo_path=str(git_repo), mode="dirty")
+    cid = card["id"]
+    orch.repo.add_artifact(cid, "diff_summary", {"files": ["README.md"]})
+    orch.repo.set_checklist_item(cid, "critical_path", 0, True)
+    orch.delete_card(cid)
+    assert orch.repo.get_card(cid) is None
+    assert orch.repo.list_artifacts(cid) == []
+    assert orch.repo.list_events(cid) == []
+    assert orch.repo.get_checklist(cid) == {}
+
+
 def test_r0_pipeline_auto_done(orch: Orchestrator, git_repo: Path):
     # dirty README-only change -> R0 after gate
     card = orch.import_card(repo_path=str(git_repo), mode="dirty")

@@ -67,6 +67,15 @@ class CardRepository:
             self.conn.commit()
             return self.get_card(card_id)  # type: ignore[return-value]
 
+    def delete_card(self, card_id: str) -> bool:
+        """Hard-delete a card. Children cascade. Returns False if missing."""
+        with self._lock:
+            cur = self.conn.execute(
+                "DELETE FROM review_card WHERE id = ?", (card_id,)
+            )
+            self.conn.commit()
+            return cur.rowcount > 0
+
     def get_card(self, card_id: str) -> dict[str, Any] | None:
         with self._lock:
             row = self.conn.execute(
