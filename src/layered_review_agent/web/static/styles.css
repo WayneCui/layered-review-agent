@@ -215,6 +215,11 @@ header {
 .check-list label {
   display: flex; gap: 8px; align-items: flex-start; cursor: pointer; flex: 1;
 }
+.check-list .check-body { flex: 1; min-width: 0; }
+.check-list .check-body .hunk-link {
+  margin-left: 6px;
+  vertical-align: middle;
+}
 .check-list input[type="checkbox"] { margin-top: 2px; }
 .check-list .done { text-decoration: line-through; color: #a8a29e; }
 .file-toggle { border-top: 1px solid #f5f5f4; }

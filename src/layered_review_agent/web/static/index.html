@@ -6,7 +6,7 @@
 <title>Layered Review Agent</title>
 <script src="https://unpkg.com/vue@3.5.13/dist/vue.global.prod.js"></script>
 <script src="https://unpkg.com/mermaid@11.4.1/dist/mermaid.min.js"></script>
-<link rel="stylesheet" href="/static/styles.css?v=quiz-1">
+<link rel="stylesheet" href="/static/styles.css?v=path-1">
 </head>
 <body>
 <div id="app">
@@ -385,14 +385,16 @@
                 <li v-for="(s, i) in artifactFields('attention_packet').critical_path" :key="i">
                   <label>
                     <input type="checkbox" :checked="(checklist.critical_path || [])[i] || false" @change="toggleCheck('critical_path', i)">
-                    <span :class="{ done: (checklist.critical_path || [])[i] }">{{ s }}</span>
+                    <span class="check-body">
+                      <span :class="{ done: (checklist.critical_path || [])[i] }">{{ s }}</span>
+                      <button
+                        type="button"
+                        class="hunk-link"
+                        title="跳到这段 diff"
+                        @click.prevent.stop="jumpToHunk(pathAnchor(i))"
+                      >跳到 {{ pathAnchor(i) }}</button>
+                    </span>
                   </label>
-                  <button
-                    type="button"
-                    class="hunk-link"
-                    title="跳到这段 diff"
-                    @click.prevent.stop="jumpToHunk(pathAnchor(i))"
-                  >跳到 {{ pathAnchor(i) }}</button>
                 </li>
               </ol>
             </div>
@@ -587,6 +589,6 @@
     </div>
   </aside>
 </div>
-<script src="/static/app.js?v=quiz-1"></script>
+<script src="/static/app.js?v=path-1"></script>
 </body>
 </html>
