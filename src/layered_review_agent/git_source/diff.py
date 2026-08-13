@@ -165,18 +165,28 @@ def collect_diff(
     )
 
 
-_DEF_FUNC = re.compile(
-    r"^\+\s*(?:export\s+)?(?:async\s+)?(?:function\s+(\w+)|"
+_DEF_BODY = (
+    r"(?:export\s+)?(?:async\s+)?(?:function\s+(\w+)|"
     r"(?:const|let|var)\s+(\w+)\s*=\s*(?:async\s*)?\(|"
     r"def\s+(\w+)\s*\(|"
-    r"fn\s+(\w+)\s*[<(])",
-    re.MULTILINE,
+    r"fn\s+(\w+)\s*[<(])"
 )
+_DEF_ADDED = re.compile(r"^\+\s*" + _DEF_BODY, re.MULTILINE)
+_DEF_REMOVED = re.compile(r"^-\s*" + _DEF_BODY, re.MULTILINE)
 
 
 def extract_added_symbols(patch: str) -> list[str]:
+    return _names(_DEF_ADDED, patch)
+
+
+def extract_removed_symbols(patch: str) -> list[str]:
+    """Function/method names on deleted ``-`` lines (not ``---`` headers)."""
+    return _names(_DEF_REMOVED, patch)
+
+
+def _names(regex: re.Pattern[str], patch: str) -> list[str]:
     names: list[str] = []
-    for m in _DEF_FUNC.finditer(patch):
+    for m in regex.finditer(patch or ""):
         name = next((g for g in m.groups() if g), None)
         if name and name not in names:
             names.append(name)

@@ -482,6 +482,23 @@ createApp({
       flashEl(target);
     }
 
+    function similarHelpers() {
+      const f = artifactFields("mech_findings");
+      if ((f.similar_capability || []).length) return f.similar_capability;
+      return f.duplicate_helpers || [];
+    }
+
+    function mechEmpty() {
+      const f = artifactFields("mech_findings");
+      return (
+        !(f.unresolved_calls || []).length &&
+        !(f.unresolved_imports || []).length &&
+        !(f.blast_radius || []).length &&
+        !similarHelpers().length &&
+        !(f.suspicious_calls || []).length
+      );
+    }
+
     onMounted(async () => {
       if (window.mermaid) {
         window.mermaid.initialize({
@@ -532,6 +549,8 @@ createApp({
       hunkIdFromMessage,
       pathAnchor,
       jumpToHunk,
+      similarHelpers,
+      mechEmpty,
       canRun,
       canBlock,
       riskClass,

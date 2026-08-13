@@ -6,7 +6,7 @@
 <title>Layered Review Agent</title>
 <script src="https://unpkg.com/vue@3.5.13/dist/vue.global.prod.js"></script>
 <script src="https://unpkg.com/mermaid@11.4.1/dist/mermaid.min.js"></script>
-<link rel="stylesheet" href="/static/styles.css?v=p0-3">
+<link rel="stylesheet" href="/static/styles.css?v=p1-1">
 </head>
 <body>
 <div id="app">
@@ -252,11 +252,36 @@
         <template v-if="latestArtifact('mech_findings')">
           <h3>机械扫描</h3>
           <div class="artifact">
-            <div v-if="(artifactFields('mech_findings').duplicate_helpers || []).length">
-              <div class="artifact-kind sub">疑似重复实现</div>
+            <div v-if="(artifactFields('mech_findings').unresolved_calls || []).length">
+              <div class="artifact-kind sub">未解析调用</div>
               <ul class="reason-list">
-                <li v-for="(d, i) in artifactFields('mech_findings').duplicate_helpers" :key="i">
-                  {{ d.symbol }}（已见于 {{ d.existing_files }} 个文件）
+                <li v-for="(u, i) in artifactFields('mech_findings').unresolved_calls" :key="'u'+i">
+                  {{ u.symbol }}
+                </li>
+              </ul>
+            </div>
+            <div v-if="(artifactFields('mech_findings').unresolved_imports || []).length">
+              <div class="artifact-kind sub">未解析 import</div>
+              <ul class="reason-list">
+                <li v-for="(u, i) in artifactFields('mech_findings').unresolved_imports" :key="'i'+i">
+                  {{ u.module }}
+                </li>
+              </ul>
+            </div>
+            <div v-if="(artifactFields('mech_findings').blast_radius || []).length">
+              <div class="artifact-kind sub">爆炸半径</div>
+              <ul class="reason-list">
+                <li v-for="(b, i) in artifactFields('mech_findings').blast_radius" :key="'b'+i">
+                  {{ b.symbol }}（约 {{ b.callers }} 处引用
+                  <span v-if="(b.sample_files || []).length">：{{ (b.sample_files || []).slice(0,3).join(', ') }}</span>）
+                </li>
+              </ul>
+            </div>
+            <div v-if="similarHelpers().length">
+              <div class="artifact-kind sub">疑似重复实现同类能力</div>
+              <ul class="reason-list">
+                <li v-for="(d, i) in similarHelpers()" :key="'s'+i">
+                  {{ d.symbol }}（已见于 {{ d.existing_files }} 个文件<span v-if="d.variant">，近名 {{ d.variant }}</span>）
                 </li>
               </ul>
             </div>
@@ -266,8 +291,8 @@
                 <span v-for="(c, i) in artifactFields('mech_findings').suspicious_calls" :key="i" class="chip">{{ c }}</span>
               </div>
             </div>
-            <p v-if="!(artifactFields('mech_findings').duplicate_helpers || []).length && !(artifactFields('mech_findings').suspicious_calls || []).length" class="muted">
-              未发现重复 helper 或可疑调用。
+            <p v-if="mechEmpty()" class="muted">
+              未发现未解析调用、爆炸半径或同类实现。
             </p>
           </div>
         </template>
@@ -479,6 +504,6 @@
     </div>
   </aside>
 </div>
-<script src="/static/app.js?v=p0-3"></script>
+<script src="/static/app.js?v=p1-1"></script>
 </body>
 </html>
