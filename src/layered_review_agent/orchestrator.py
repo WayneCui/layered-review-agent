@@ -17,6 +17,7 @@ from layered_review_agent.pipeline.gate import run_gate
 from layered_review_agent.pipeline.intent import IntentResult, run_intent
 from layered_review_agent.pipeline.knowledge import build_author_quiz, record_decision
 from layered_review_agent.pipeline.mech_scan import run_mech_scan
+from layered_review_agent.pipeline.path_coverage import attach_path_coverage
 from layered_review_agent.pipeline.recitation import organize_recitation
 from layered_review_agent.pipeline.risk import classify_risk
 from layered_review_agent.pipeline.code_view import build_code_view
@@ -241,6 +242,7 @@ class Orchestrator:
                 "merge_gate": "auto_done",
                 "merge_gate_zh": "自动完成",
             }
+            packet = attach_path_coverage(packet, diff)
             self.repo.add_artifact(card["id"], "attention_packet", packet)
             self.repo.transition(
                 card["id"],
@@ -290,6 +292,7 @@ class Orchestrator:
         packet = build_attention_packet(
             diff, self.llm, intent=intent, risk=risk, mech=mech
         )
+        packet = attach_path_coverage(packet, diff)
         self.repo.add_artifact(card["id"], "attention_packet", packet)
         try:
             view = build_code_view(

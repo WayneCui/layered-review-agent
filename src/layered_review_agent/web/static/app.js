@@ -297,6 +297,12 @@ createApp({
       }
     }
 
+    function coverageClass(status) {
+      if (status === "hit") return "ok";
+      if (status === "happy_path_only") return "warn";
+      return "bad";
+    }
+
     function recitationStatusClass(status) {
       if (status === "covered") return "ok";
       if (status === "partial") return "warn";
@@ -551,6 +557,7 @@ createApp({
       jumpToHunk,
       similarHelpers,
       mechEmpty,
+      coverageClass,
       canRun,
       canBlock,
       riskClass,

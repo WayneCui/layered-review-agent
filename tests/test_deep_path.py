@@ -71,6 +71,8 @@ def test_auth_change_waits_for_human(orch: Orchestrator, tmp_path: Path):
     assert packet["critical_path"]
     assert len(packet["critical_path_anchors"]) == len(packet["critical_path"])
     assert any(a.get("hunk_id") for a in packet["critical_path_anchors"])
+    assert "path_coverage" in packet
+    assert packet.get("trust", {}).get("mechanical")
 
     card = orch.advance(card["id"], "finish_review")
     assert card["status"] == "l5_knowledge"

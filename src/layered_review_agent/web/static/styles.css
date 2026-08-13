@@ -109,6 +109,16 @@ header {
 .drawer-head h2 { font-size: 15px; max-width: 80%; }
 .drawer-body { flex: 1; overflow: auto; padding: 14px 16px; }
 .drawer-body h3 { margin: 14px 0 8px; font-size: 12px; color: #78716c; text-transform: uppercase; }
+.drawer-body h3 .trust, .artifact-kind.sub .trust {
+  text-transform: none; letter-spacing: 0; font-weight: 500;
+}
+.trust {
+  font-size: 10px; padding: 1px 6px; border-radius: 4px; margin-left: 6px;
+  vertical-align: middle;
+}
+.trust.mech { background: #f1f5f9; color: #334155; }
+.trust.llm { background: #faf5ff; color: #6b21a8; }
+.trust.human { background: #fff7ed; color: #9a3412; }
 .muted { color: #78716c; margin-bottom: 8px; }
 .artifact {
   border: 1px solid #e7e2d6; border-radius: 6px; margin-bottom: 8px; overflow: hidden;

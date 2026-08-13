@@ -6,7 +6,7 @@
 <title>Layered Review Agent</title>
 <script src="https://unpkg.com/vue@3.5.13/dist/vue.global.prod.js"></script>
 <script src="https://unpkg.com/mermaid@11.4.1/dist/mermaid.min.js"></script>
-<link rel="stylesheet" href="/static/styles.css?v=p1-1">
+<link rel="stylesheet" href="/static/styles.css?v=p2-1">
 </head>
 <body>
 <div id="app">
@@ -151,7 +151,7 @@
 
         <!-- Diff summary -->
         <template v-if="latestArtifact('diff_summary')">
-          <h3>Diff 摘要</h3>
+          <h3>Diff 摘要 <span class="trust mech">机械</span></h3>
           <div class="artifact">
             <div class="stat-row">
               <span class="stat-pill">文件 {{ artifactFields('diff_summary').file_count }}</span>
@@ -207,7 +207,7 @@
 
         <!-- Intent -->
         <template v-if="latestArtifact('intent_report')">
-          <h3>意图核对</h3>
+          <h3>意图核对 <span class="trust llm">LLM推断</span></h3>
           <div class="artifact">
             <div class="artifact-head">
               <span class="pill" :class="artifactFields('intent_report').aligned ? 'ok' : 'bad'">
@@ -236,7 +236,7 @@
 
         <!-- Risk -->
         <template v-if="latestArtifact('risk_report')">
-          <h3>风险分级</h3>
+          <h3>风险分级 <span class="trust mech">机械</span></h3>
           <div class="artifact">
             <div class="artifact-head">
               <span class="tier-big">{{ artifactFields('risk_report').tier }}</span>
@@ -250,7 +250,7 @@
 
         <!-- Mech -->
         <template v-if="latestArtifact('mech_findings')">
-          <h3>机械扫描</h3>
+          <h3>机械扫描 <span class="trust mech">机械</span></h3>
           <div class="artifact">
             <div v-if="(artifactFields('mech_findings').unresolved_calls || []).length">
               <div class="artifact-kind sub">未解析调用</div>
@@ -299,7 +299,7 @@
 
         <!-- Attention packet -->
         <template v-if="latestArtifact('attention_packet')">
-          <h3>Attention Packet</h3>
+          <h3>Attention Packet <span class="trust llm">LLM推断</span></h3>
           <div class="artifact">
             <div class="artifact-head">
               <span v-if="artifactFields('attention_packet').risk_tier" class="tier-big">
@@ -310,7 +310,7 @@
             <p class="summary-line">{{ artifactFields('attention_packet').attention_summary }}</p>
 
             <div v-if="(artifactFields('attention_packet').critical_path || []).length">
-              <div class="artifact-kind sub">关键路径</div>
+              <div class="artifact-kind sub">关键路径 <span class="trust llm">LLM推断</span></div>
               <ol class="check-list">
                 <li v-for="(s, i) in artifactFields('attention_packet').critical_path" :key="i">
                   <label>
@@ -327,8 +327,26 @@
               </ol>
             </div>
 
+            <div v-if="(artifactFields('attention_packet').path_coverage || []).length">
+              <div class="artifact-kind sub">测试覆盖 <span class="trust mech">机械</span></div>
+              <ul class="reason-list">
+                <li v-for="(c, i) in artifactFields('attention_packet').path_coverage" :key="'pc'+i">
+                  <span class="pill" :class="coverageClass(c.status)">{{ c.status_zh || c.status }}</span>
+                  {{ c.symbol || c.step }}
+                  <span v-if="(c.tests || []).length" class="muted"> · {{ c.tests.slice(0,3).join(', ') }}</span>
+                  <button
+                    v-if="c.hunk_id"
+                    type="button"
+                    class="hunk-link"
+                    title="跳到这段 diff"
+                    @click.prevent.stop="jumpToHunk(c.hunk_id)"
+                  >跳到 {{ c.hunk_id }}</button>
+                </li>
+              </ul>
+            </div>
+
             <div v-if="(artifactFields('attention_packet').human_must_judge || []).length">
-              <div class="artifact-kind sub">需人工判断</div>
+              <div class="artifact-kind sub">需人工判断 <span class="trust human">须人工判断</span></div>
               <ol class="check-list">
                 <li v-for="(h, i) in artifactFields('attention_packet').human_must_judge" :key="i">
                   <label>
@@ -351,16 +369,16 @@
               </ol>
             </div>
 
-            <details v-if="hasMore('attention_packet', ['attention_summary','risk_tier','merge_gate','merge_gate_zh','critical_path','critical_path_anchors','human_must_judge','author_quiz'])" class="file-toggle">
+            <details v-if="hasMore('attention_packet', ['attention_summary','risk_tier','merge_gate','merge_gate_zh','critical_path','critical_path_anchors','path_coverage','trust','human_must_judge','author_quiz'])" class="file-toggle">
               <summary>原始 JSON</summary>
-              <pre class="mono small">{{ pretty(artifactOther('attention_packet', ['attention_summary','risk_tier','merge_gate','merge_gate_zh','critical_path','critical_path_anchors','human_must_judge','author_quiz'])) }}</pre>
+              <pre class="mono small">{{ pretty(artifactOther('attention_packet', ['attention_summary','risk_tier','merge_gate','merge_gate_zh','critical_path','critical_path_anchors','path_coverage','trust','human_must_judge','author_quiz'])) }}</pre>
             </details>
           </div>
         </template>
 
         <!-- Code view (diff-scoped sequence) -->
         <template v-if="latestArtifact('code_sequence')">
-          <h3>关键路径图</h3>
+          <h3>关键路径图 <span class="trust llm">LLM推断</span></h3>
           <div class="artifact">
             <p v-if="artifactFields('code_sequence').skipped" class="muted">
               未生成：{{ codeViewSkipReason(artifactFields('code_sequence').reason) }}
@@ -433,7 +451,7 @@
 
         <!-- Author quiz artifact -->
         <template v-if="latestArtifact('author_quiz')">
-          <h3>L5 知识确认</h3>
+          <h3>L5 知识确认 <span class="trust human">须人工判断</span></h3>
           <div class="artifact">
             <p class="muted">{{ artifactFields('author_quiz').instruction }}</p>
             <ol class="check-list">
@@ -487,7 +505,7 @@
 
         <!-- Human decision -->
         <template v-if="latestArtifact('human_decision')">
-          <h3>人工记录</h3>
+          <h3>人工记录 <span class="trust human">须人工判断</span></h3>
           <div class="artifact">
             <pre class="mono small">{{ pretty(artifactFields('human_decision')) }}</pre>
           </div>
@@ -504,6 +522,6 @@
     </div>
   </aside>
 </div>
-<script src="/static/app.js?v=p1-1"></script>
+<script src="/static/app.js?v=p2-1"></script>
 </body>
 </html>
