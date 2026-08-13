@@ -13,7 +13,10 @@ from layered_review_agent.db.repository import CardRepository
 from layered_review_agent.git_source.diff import DiffSummary
 from layered_review_agent.llm.client import FakeLlm
 from layered_review_agent.orchestrator import Orchestrator
-from layered_review_agent.pipeline.deep_path import build_attention_packet
+from layered_review_agent.pipeline.deep_path import (
+    build_attention_packet,
+    sanitize_failure_story,
+)
 from layered_review_agent.pipeline.intent import IntentResult
 from layered_review_agent.pipeline.mech_scan import MechFindings
 from layered_review_agent.pipeline.risk import RiskResult
@@ -73,6 +76,9 @@ def test_auth_change_waits_for_human(orch: Orchestrator, tmp_path: Path):
     assert any(a.get("hunk_id") for a in packet["critical_path_anchors"])
     assert "path_coverage" in packet
     assert packet.get("trust", {}).get("mechanical")
+    assert "login" in (packet.get("failure_story") or "").lower() or "login.py" in (
+        packet.get("failure_story") or ""
+    )
 
     card = orch.advance(card["id"], "finish_review")
     assert card["status"] == "l5_knowledge"
@@ -130,3 +136,36 @@ def test_packet_drops_invalid_hunk_anchors():
     assert packet["critical_path_anchors"][0]["hunk_id"] == "H1"
     assert packet["critical_path_anchors"][1].get("hunk_id") == "H1"
     assert packet["critical_path_anchors"][1].get("hunk_id") != "H99"
+
+
+def test_failure_story_kept_when_file_named():
+    from layered_review_agent.git_source.hunks import parse_hunks
+
+    patch = (
+        "diff --git a/src/auth/login.py b/src/auth/login.py\n"
+        "--- a/src/auth/login.py\n"
+        "+++ b/src/auth/login.py\n"
+        "@@ -1,2 +1,6 @@\n"
+        "+def login():\n"
+        "+    pass\n"
+    )
+    diff = DiffSummary(
+        repo_path=Path("."),
+        repo_name="demo",
+        base_ref="main",
+        head_ref="HEAD",
+        mode="branch",
+        title="x",
+        files=["src/auth/login.py"],
+        patch=patch,
+        commit_subject="x",
+    )
+    hunks = parse_hunks(patch)
+    keep = sanitize_failure_story(
+        "若 login.py 校验写错，未授权用户会被放行。", diff, hunks
+    )
+    assert "login.py" in keep
+    drop = sanitize_failure_story("系统可能会出问题。", diff, hunks)
+    assert drop == ""
+    by_hunk = sanitize_failure_story("H1 映射错会导致前端空白。", diff, hunks)
+    assert by_hunk.startswith("H1")

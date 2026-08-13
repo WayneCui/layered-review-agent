@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
-from layered_review_agent.git_source.diff import DiffSummary
+from layered_review_agent.git_source.diff import DiffSummary, extract_added_symbols
 from layered_review_agent.git_source.hunks import (
     backfill_hunk_ids,
     coerce_hunk_id,
@@ -21,14 +22,18 @@ SYSTEM = (
     "Reply JSON with keys: critical_path (string array), "
     "critical_path_anchors (array of {text, hunk_id}), "
     "human_must_judge (string array), attention_summary (str), "
-    "author_quiz (string array). "
+    "author_quiz (string array), failure_story (str). "
     "critical_path_anchors is parallel to critical_path (same order). "
     "hunk_id MUST be one of the HUNKS ids (H1, H2, …) when HUNKS is "
     "non-empty. Do not invent hunk ids. "
+    "failure_story is ONE Simplified Chinese sentence: if this change is "
+    "wrong, how it blows up in production. It MUST name a file from Files "
+    "or a hunk_id from HUNKS. Omit (empty string) if you cannot. "
     "Focus on one critical data path and judgments only a human can make. "
     "Do not claim the business logic is correct. "
     "All human-readable string values (critical_path, human_must_judge, "
-    "attention_summary, author_quiz) MUST be written in Simplified Chinese."
+    "attention_summary, author_quiz, failure_story) MUST be written in "
+    "Simplified Chinese."
 )
 
 
@@ -84,11 +89,41 @@ def build_attention_packet(
         ),
         "human_must_judge": list(raw.get("human_must_judge") or []),
         "attention_summary": str(raw.get("attention_summary") or ""),
+        "failure_story": sanitize_failure_story(
+            raw.get("failure_story"), diff, hunks
+        ),
         "author_quiz": list(raw.get("author_quiz") or []),
         "merge_gate": gate,
         "merge_gate_zh": MERGE_GATE_ZH.get(gate, gate),
     }
     return packet
+
+
+def sanitize_failure_story(
+    raw: Any,
+    diff: DiffSummary,
+    hunks: list[Any],
+) -> str:
+    """Keep a one-line story only if it names a diff file, stem, hunk, or symbol."""
+    story = " ".join(str(raw or "").split())[:200]
+    if not story:
+        return ""
+    blob = story.lower()
+    for h in hunks:
+        hid = str(getattr(h, "hunk_id", "") or "").lower()
+        if hid and hid in blob:
+            return story
+    for path in diff.files or []:
+        name = Path(path).name.lower()
+        stem = Path(path).stem.lower()
+        if path.lower() in blob or name in blob:
+            return story
+        if stem and len(stem) >= 3 and stem in blob:
+            return story
+    for sym in extract_added_symbols(diff.patch or ""):
+        if len(sym) >= 4 and sym.lower() in blob:
+            return story
+    return ""
 
 
 def _path_anchors(

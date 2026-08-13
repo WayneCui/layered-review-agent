@@ -20,7 +20,11 @@ class FakeLlm:
 
     def complete_json(self, system: str, user: str) -> dict[str, Any]:
         criteria_block = ""
-        for marker in ("验收标准：\n", "Acceptance criteria:\n"):
+        for marker in (
+            "验收标准 / Agent prompt / 规格：\n",
+            "验收标准：\n",
+            "Acceptance criteria:\n",
+        ):
             if marker in user:
                 criteria_block = user.split(marker, 1)[1].split("\n\n", 1)[0].strip()
                 break
@@ -121,6 +125,11 @@ class FakeLlm:
                 "失败路径与回滚是否可接受？",
             ],
             "attention_summary": "离线模板 Packet：请沿一条关键路径精读。",
+            "failure_story": (
+                "若 login 校验写错，未授权请求可能被放行（见 login.py）。"
+                if "login" in user.lower() or "H1" in user
+                else ""
+            ),
             "author_quiz": [
                 "Agent 采用了什么方案，为什么这样设计？",
                 "哪些边界情况有测试覆盖？",

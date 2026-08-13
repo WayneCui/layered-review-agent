@@ -6,7 +6,7 @@
 <title>Layered Review Agent</title>
 <script src="https://unpkg.com/vue@3.5.13/dist/vue.global.prod.js"></script>
 <script src="https://unpkg.com/mermaid@11.4.1/dist/mermaid.min.js"></script>
-<link rel="stylesheet" href="/static/styles.css?v=p2-1">
+<link rel="stylesheet" href="/static/styles.css?v=p3-1">
 </head>
 <body>
 <div id="app">
@@ -50,9 +50,6 @@
         <option v-for="c in commits" :key="c.sha" :value="c.sha">{{ c.label }}</option>
       </select>
     </label>
-    <label v-if="form.mode === 'dirty'" class="grow">验收标准
-      <input v-model="form.acceptance_criteria" placeholder="可选">
-    </label>
     <button class="icon-btn" v-if="form.mode === 'branch'" @click="loadBranches" :disabled="busy || !form.repo_path">加载分支</button>
     <button class="btn" @click="importCard" :disabled="busy || !form.repo_path || (form.mode==='branch' && !form.commit_sha)">导入单卡</button>
     <button
@@ -62,12 +59,16 @@
       :disabled="busy || !form.repo_path || !form.head_ref"
     >批量导入并 Run</button>
   </section>
-  <section class="import-bar secondary" v-if="form.mode === 'branch'">
-    <label class="grow">验收标准
-      <input v-model="form.acceptance_criteria" placeholder="可选">
+  <section class="import-bar secondary">
+    <label class="grow">验收标准 / Agent prompt / 规格摘录
+      <textarea
+        v-model="form.acceptance_criteria"
+        rows="2"
+        placeholder="可选：粘贴验收标准、生成这段代码的 prompt，或规格摘录"
+      ></textarea>
     </label>
-    <span class="hint" v-if="form.commit_sha">单卡：parent…所选 SHA；批量：所选 SHA 之后 → 分支 tip（不含起点）</span>
-    <span class="hint" v-else>批量：Base…分支 全部 commit 各成一卡并限流并行 Run</span>
+    <span class="hint" v-if="form.mode === 'branch' && form.commit_sha">单卡：parent…所选 SHA；批量：所选 SHA 之后 → 分支 tip（不含起点）</span>
+    <span class="hint" v-else-if="form.mode === 'branch'">批量：Base…分支 全部 commit 各成一卡并限流并行 Run</span>
   </section>
 
   <p v-if="error" class="error">{{ error }}</p>
@@ -147,6 +148,11 @@
           · {{ detail.card.status }}
           <span v-if="detail.card.risk_tier"> · {{ detail.card.risk_tier }}</span>
         </p>
+        <p v-if="detail.card.acceptance_criteria" class="spec-preview">
+          <span class="muted">规格 / prompt</span>
+          {{ detail.card.acceptance_criteria }}
+        </p>
+        <p v-else class="muted">未附规格（L2 仅按提交说明弱核对）。</p>
         <p v-if="detail.card.block_reason" class="error">阻断：{{ detail.card.block_reason }}</p>
 
         <!-- Diff summary -->
@@ -213,7 +219,7 @@
               <span class="pill" :class="artifactFields('intent_report').aligned ? 'ok' : 'bad'">
                 {{ artifactFields('intent_report').aligned ? '对齐' : '偏离' }}
               </span>
-              <span v-if="artifactFields('intent_report').needs_spec" class="pill warn">缺验收标准</span>
+              <span v-if="artifactFields('intent_report').needs_spec" class="pill warn">缺规格</span>
             </div>
             <p class="summary-line">{{ artifactFields('intent_report').summary }}</p>
             <ul v-if="(artifactFields('intent_report').gaps || []).length" class="reason-list">
@@ -308,6 +314,13 @@
               <span class="muted">{{ artifactFields('attention_packet').merge_gate_zh || artifactFields('attention_packet').merge_gate }}</span>
             </div>
             <p class="summary-line">{{ artifactFields('attention_packet').attention_summary }}</p>
+            <p
+              v-if="artifactFields('attention_packet').failure_story"
+              class="failure-story"
+            >
+              <span class="trust llm">LLM推断</span>
+              若写错：{{ artifactFields('attention_packet').failure_story }}
+            </p>
 
             <div v-if="(artifactFields('attention_packet').critical_path || []).length">
               <div class="artifact-kind sub">关键路径 <span class="trust llm">LLM推断</span></div>
@@ -369,9 +382,9 @@
               </ol>
             </div>
 
-            <details v-if="hasMore('attention_packet', ['attention_summary','risk_tier','merge_gate','merge_gate_zh','critical_path','critical_path_anchors','path_coverage','trust','human_must_judge','author_quiz'])" class="file-toggle">
+            <details v-if="hasMore('attention_packet', ['attention_summary','failure_story','risk_tier','merge_gate','merge_gate_zh','critical_path','critical_path_anchors','path_coverage','trust','human_must_judge','author_quiz'])" class="file-toggle">
               <summary>原始 JSON</summary>
-              <pre class="mono small">{{ pretty(artifactOther('attention_packet', ['attention_summary','risk_tier','merge_gate','merge_gate_zh','critical_path','critical_path_anchors','path_coverage','trust','human_must_judge','author_quiz'])) }}</pre>
+              <pre class="mono small">{{ pretty(artifactOther('attention_packet', ['attention_summary','failure_story','risk_tier','merge_gate','merge_gate_zh','critical_path','critical_path_anchors','path_coverage','trust','human_must_judge','author_quiz'])) }}</pre>
             </details>
           </div>
         </template>
@@ -522,6 +535,6 @@
     </div>
   </aside>
 </div>
-<script src="/static/app.js?v=p2-1"></script>
+<script src="/static/app.js?v=p3-1"></script>
 </body>
 </html>

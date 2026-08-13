@@ -29,12 +29,12 @@ class IntentResult:
 
 
 SYSTEM = (
-    "你是代码评审助手，负责核对「代码变更」与「验收标准」是否对齐。"
+    "你是代码评审助手，负责核对「代码变更」与「验收标准 / Agent prompt / 规格」是否对齐。"
     "只输出 JSON，字段：aligned (bool)、needs_spec (bool)、summary (str)、"
     "gaps (string 数组)、alignment_table (数组，元素为 {criterion, status, note})。"
     "status 只能是 met / unmet / unknown。"
     "summary、gaps、criterion、note 必须全部使用简体中文撰写。"
-    "没有验收标准时 needs_spec=true，summary 说明仅依据提交说明做了弱核对。"
+    "没有验收标准或规格时 needs_spec=true，summary 说明仅依据提交说明做了弱核对。"
 )
 
 
@@ -56,7 +56,7 @@ def run_intent(
         f"提交说明：{diff.commit_subject}\n"
         f"模式：{diff.mode}（{diff.base_ref}...{diff.head_ref}）\n"
         f"变更文件（{len(diff.files)}）：\n{file_list}\n\n"
-        f"验收标准：\n{criteria or '（无）'}\n\n"
+        f"验收标准 / Agent prompt / 规格：\n{criteria or '（无）'}\n\n"
         f"Diff 摘录（截断）：\n{(diff.patch or '')[:8000]}"
     )
     raw = llm.complete_json(SYSTEM, user)

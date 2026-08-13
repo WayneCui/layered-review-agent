@@ -32,9 +32,12 @@ header {
   font-size: 11px; color: #78716c;
 }
 .import-bar label.grow { flex: 1; min-width: 180px; }
-.import-bar input, .import-bar select {
+.import-bar input, .import-bar select, .import-bar textarea {
   border: 1px solid #d6d3d1; border-radius: 6px;
   padding: 6px 8px; font-size: 13px; background: #fff; min-width: 120px;
+}
+.import-bar textarea {
+  width: 100%; min-height: 48px; resize: vertical; font-family: inherit;
 }
 .import-bar.secondary { border-top: none; padding-top: 0; }
 .import-bar .hint { font-size: 11px; color: #78716c; align-self: center; }
@@ -119,7 +122,16 @@ header {
 .trust.mech { background: #f1f5f9; color: #334155; }
 .trust.llm { background: #faf5ff; color: #6b21a8; }
 .trust.human { background: #fff7ed; color: #9a3412; }
-.muted { color: #78716c; margin-bottom: 8px; }
+.spec-preview {
+  white-space: pre-wrap; font-size: 12px; color: #44403c;
+  background: #fafaf9; border: 1px solid #e7e2d6; border-radius: 6px;
+  padding: 8px; margin: 0 0 10px;
+}
+.spec-preview .muted { display: block; margin-bottom: 4px; font-size: 11px; }
+.failure-story {
+  margin: 0 8px 8px; padding: 8px; font-size: 12px;
+  background: #faf5ff; border-radius: 6px; color: #3b0764;
+}
 .artifact {
   border: 1px solid #e7e2d6; border-radius: 6px; margin-bottom: 8px; overflow: hidden;
 }

@@ -27,7 +27,7 @@ STATUS_ZH = {
 
 TRUST = {
     "mechanical": ["risk_reasons", "mech_findings", "path_coverage"],
-    "llm": ["attention_summary", "critical_path", "author_quiz"],
+    "llm": ["attention_summary", "critical_path", "author_quiz", "failure_story"],
     "human": ["human_must_judge"],
 }
 
