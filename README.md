@@ -12,7 +12,7 @@
 | L4 Review | 机械扫描 + Human Attention Packet |
 | L5 Knowledge | 作者复述确认后方可 Done |
 
-R0（文档/锁文件等）在 Gate 通过后自动 Done；R2/R3 进入 Waiting Human 精读。
+R0（文档/锁文件等）在 Gate 通过后自动 Done；R2/R3 进入 Waiting Human 精读。L4 对 R2/R3（以及关键路径 ≥ 3 步的 R1）生成 **diff 范围时序图**（PlantUML + 看板内 Mermaid），不新增看板列。
 
 ## 环境
 
@@ -64,6 +64,9 @@ uv run pytest -q
 | 项 | 含义 |
 |----|------|
 | `gate.max_loc` | 有效增删行上限（默认 400） |
+| `pipeline.run_concurrency` | 批量 Run 并行度（默认 2） |
+| `pipeline.code_view` | L4 是否生成关键路径图（默认 true） |
+| `pipeline.plantuml_render` | 若本机有 `plantuml`，额外写出 PNG（默认 true；失败则看板用 Mermaid） |
 | `server.host/port` | 看板监听地址 |
 | `llm.*` | OpenAI-compatible 接口 |
 

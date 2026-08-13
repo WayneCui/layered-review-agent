@@ -31,6 +31,8 @@ class AgentConfig:
     port: int = DEFAULT_PORT
     max_loc: int = DEFAULT_MAX_LOC
     run_concurrency: int = DEFAULT_RUN_CONCURRENCY
+    code_view: bool = True
+    plantuml_render: bool = True
     llm: LlmConfig = field(default_factory=LlmConfig)
 
     def resolved_db_path(self) -> Path:
@@ -115,5 +117,7 @@ def load_config(path: Path | None = None) -> AgentConfig:
         run_concurrency=int(
             pipeline.get("run_concurrency", DEFAULT_RUN_CONCURRENCY)
         ),
+        code_view=bool(pipeline.get("code_view", True)),
+        plantuml_render=bool(pipeline.get("plantuml_render", True)),
         llm=llm,
     )

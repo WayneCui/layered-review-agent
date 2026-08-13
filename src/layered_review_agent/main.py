@@ -48,8 +48,20 @@ def main(argv: list[str] | None = None) -> int:
         from layered_review_agent.api.app import create_app
 
         app = create_app(cfg)
-        print(f"Layered Review Agent → http://{host}:{port}/")
-        uvicorn.run(app, host=host, port=port, log_level="info")
+        print(f"Layered Review Agent → http://{host}:{port}/", flush=True)
+        print("starting uvicorn…", flush=True)
+        # Pure-Python stack: uvloop/httptools/websockets native imports can
+        # hang on some macOS setups before the port is bound (Ctrl+C also stuck).
+        uvicorn.run(
+            app,
+            host=host,
+            port=port,
+            log_level="info",
+            loop="asyncio",
+            http="h11",
+            ws="none",
+            lifespan="on",
+        )
         return 0
 
     return 1

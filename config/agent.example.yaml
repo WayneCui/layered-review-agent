@@ -10,6 +10,8 @@ gate:
 
 pipeline:
   run_concurrency: 2
+  code_view: true
+  plantuml_render: true
 
 llm:
   enabled: false

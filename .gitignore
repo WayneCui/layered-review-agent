@@ -6,6 +6,7 @@ __pycache__/
 .ruff_cache/
 data/*.db
 data/*.db-*
+data/code_views/
 config/agent.yaml
 .env
 .DS_Store

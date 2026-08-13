@@ -56,6 +56,11 @@ def test_auth_change_waits_for_human(orch: Orchestrator, tmp_path: Path):
     kinds = {a["kind"] for a in arts}
     assert "attention_packet" in kinds
     assert "author_quiz" in kinds
+    assert "code_sequence" in kinds
+    seq = next(a["payload"] for a in arts if a["kind"] == "code_sequence")
+    assert seq["skipped"] is False
+    assert seq["puml"].startswith("@startuml")
+    assert "sequenceDiagram" in seq["mermaid"]
 
     card = orch.advance(card["id"], "finish_review")
     assert card["status"] == "l5_knowledge"

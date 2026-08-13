@@ -25,6 +25,26 @@ class FakeLlm:
                 criteria_block = user.split(marker, 1)[1].split("\n\n", 1)[0].strip()
                 break
         needs_spec = criteria_block in ("", "(none)", "（无）")
+        if "diff-scoped code sequence" in system or "code sequence" in system.lower():
+            names = _evidence_names(user)
+            if len(names) >= 2:
+                a, b = names[0], names[1]
+            elif names:
+                a, b = "Caller", names[0]
+            else:
+                a, b = "Caller", "Change"
+            return {
+                "title": "关键路径（离线模板）",
+                "participants": [
+                    {"name": a, "kind": "module"},
+                    {"name": b, "kind": "module"},
+                ],
+                "messages": [
+                    {"from": a, "to": b, "label": "沿 diff 调用", "async": False},
+                ],
+                "collab_edges": [],
+                "notes": "FakeLLM 离线时序：仅使用证据名单中的符号。",
+            }
         if "意图" in system or "intent" in system.lower() or "验收" in system:
             return {
                 "aligned": True,
@@ -89,6 +109,22 @@ class OpenAiCompatibleLlm:
             data = resp.json()
         content = data["choices"][0]["message"]["content"]
         return _parse_json_content(content)
+
+
+def _evidence_names(user: str) -> list[str]:
+    names: list[str] = []
+    if "EVIDENCE:" not in user:
+        return names
+    block = user.split("EVIDENCE:", 1)[1]
+    for line in block.splitlines():
+        line = line.strip()
+        if line.startswith("- "):
+            name = line[2:].split("[", 1)[0].split("(", 1)[0].strip()
+            if name and name not in names:
+                names.append(name)
+        elif names and not line:
+            break
+    return names
 
 
 def _parse_json_content(content: str) -> dict[str, Any]:

@@ -18,6 +18,7 @@ from layered_review_agent.pipeline.intent import IntentResult, run_intent
 from layered_review_agent.pipeline.knowledge import build_author_quiz, record_decision
 from layered_review_agent.pipeline.mech_scan import run_mech_scan
 from layered_review_agent.pipeline.risk import classify_risk
+from layered_review_agent.pipeline.code_view import build_code_view
 from layered_review_agent.state import machine as st
 
 
@@ -289,6 +290,31 @@ class Orchestrator:
             diff, self.llm, intent=intent, risk=risk, mech=mech
         )
         self.repo.add_artifact(card["id"], "attention_packet", packet)
+        try:
+            view = build_code_view(
+                diff,
+                self.llm,
+                risk_tier=risk.tier,
+                critical_path=list(packet.get("critical_path") or []),
+                enabled=self.config.code_view,
+                render_dir=(
+                    self.config.data_dir / "code_views" / card["id"]
+                    if self.config.plantuml_render
+                    else None
+                ),
+                card_id=card["id"],
+            )
+            self.repo.add_artifact(card["id"], "code_sequence", view.to_dict())
+        except Exception as exc:  # noqa: BLE001 — never block L4 on diagrams
+            self.repo.add_artifact(
+                card["id"],
+                "code_sequence",
+                {
+                    "skipped": True,
+                    "reason": "build_failed",
+                    "error": str(exc)[:500],
+                },
+            )
         quiz = build_author_quiz(packet)
         self.repo.add_artifact(card["id"], "author_quiz", quiz)
 

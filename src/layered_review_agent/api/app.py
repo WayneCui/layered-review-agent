@@ -98,6 +98,7 @@ def create_app(config: AgentConfig | None = None) -> FastAPI:
             ],
             "llm_enabled": cfg.llm.enabled,
             "max_loc": cfg.max_loc,
+            "code_view": cfg.code_view,
         }
 
     @app.get("/api/board")
@@ -243,6 +244,25 @@ def create_app(config: AgentConfig | None = None) -> FastAPI:
         except GitSourceError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
+    @app.get("/api/cards/{card_id}/code-view/{name}")
+    def get_code_view_image(card_id: str, name: str) -> FileResponse:
+        if name not in ("sequence", "collab"):
+            raise HTTPException(status_code=404, detail="unknown diagram")
+        if repo.get_card(card_id) is None:
+            raise HTTPException(status_code=404, detail="card not found")
+        art = repo.latest_artifact(card_id, "code_sequence")
+        if art is None:
+            raise HTTPException(status_code=404, detail="no code view")
+        key = "sequence_png" if name == "sequence" else "collab_png"
+        rel = art["payload"].get(key)
+        if not rel:
+            raise HTTPException(status_code=404, detail="image not rendered")
+        base = (cfg.data_dir / "code_views").resolve()
+        path = (cfg.data_dir / str(rel)).resolve()
+        if not str(path).startswith(str(base)) or not path.is_file():
+            raise HTTPException(status_code=404, detail="image missing")
+        return FileResponse(path, media_type="image/png")
+
     @app.post("/api/cards/{card_id}/run")
     def run_card(card_id: str) -> dict[str, Any]:
         if repo.get_card(card_id) is None:
@@ -285,8 +305,3 @@ def create_app(config: AgentConfig | None = None) -> FastAPI:
         app.mount("/static", StaticFiles(directory=str(static_dir)), name="static")
 
     return app
-
-
-# Module-level app for `uvicorn layered_review_agent.api.app:app`
-# Prefer CLI `layered-review-agent serve` which calls create_app(cfg).
-app = create_app(load_config(Path("config/agent.yaml") if Path("config/agent.yaml").is_file() else None))

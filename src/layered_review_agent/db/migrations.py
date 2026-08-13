@@ -14,6 +14,35 @@ from layered_review_agent.db.schema import (
 )
 
 
+def _migrate_artifact_kinds_v3(conn: sqlite3.Connection) -> None:
+    """Rebuild card_artifact CHECK to allow code_sequence."""
+    conn.execute("PRAGMA foreign_keys=OFF")
+    conn.execute(
+        """
+        CREATE TABLE card_artifact_v3 (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            card_id TEXT NOT NULL REFERENCES review_card(id) ON DELETE CASCADE,
+            kind TEXT NOT NULL,
+            payload TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            CHECK (kind IN (
+                'diff_summary', 'intent_report', 'risk_report',
+                'mech_findings', 'attention_packet', 'author_quiz',
+                'human_decision', 'code_sequence'
+            ))
+        )
+        """
+    )
+    conn.execute("INSERT INTO card_artifact_v3 SELECT * FROM card_artifact")
+    conn.execute("DROP TABLE card_artifact")
+    conn.execute("ALTER TABLE card_artifact_v3 RENAME TO card_artifact")
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_card_artifact_card "
+        "ON card_artifact(card_id, kind)"
+    )
+    conn.execute("PRAGMA foreign_keys=ON")
+
+
 def utc_now() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
 
@@ -47,6 +76,8 @@ def init_db(conn: sqlite3.Connection) -> None:
         for version in range(current + 1, SCHEMA_VERSION + 1):
             if version == 2:
                 conn.executescript(MIGRATION_V2)
+            elif version == 3:
+                _migrate_artifact_kinds_v3(conn)
             conn.execute(
                 "INSERT INTO schema_migrations(version, applied_at) VALUES (?, ?)",
                 (version, utc_now()),

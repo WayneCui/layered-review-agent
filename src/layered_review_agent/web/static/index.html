@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Layered Review Agent</title>
 <script src="https://unpkg.com/vue@3.5.13/dist/vue.global.prod.js"></script>
+<script src="https://unpkg.com/mermaid@11.4.1/dist/mermaid.min.js"></script>
 <link rel="stylesheet" href="/static/styles.css">
 </head>
 <body>
@@ -322,6 +323,58 @@
               <summary>原始 JSON</summary>
               <pre class="mono small">{{ pretty(artifactOther('attention_packet', ['attention_summary','risk_tier','merge_gate','critical_path','human_must_judge','author_quiz'])) }}</pre>
             </details>
+          </div>
+        </template>
+
+        <!-- Code view (diff-scoped sequence) -->
+        <template v-if="latestArtifact('code_sequence')">
+          <h3>关键路径图</h3>
+          <div class="artifact">
+            <p v-if="artifactFields('code_sequence').skipped" class="muted">
+              未生成：{{ codeViewSkipReason(artifactFields('code_sequence').reason) }}
+              <span v-if="artifactFields('code_sequence').error"> · {{ artifactFields('code_sequence').error }}</span>
+            </p>
+            <template v-else>
+              <p v-if="artifactFields('code_sequence').title" class="summary-line">
+                {{ artifactFields('code_sequence').title }}
+              </p>
+              <p v-if="artifactFields('code_sequence').notes" class="muted">
+                {{ artifactFields('code_sequence').notes }}
+              </p>
+              <img
+                v-if="artifactFields('code_sequence').sequence_png"
+                class="code-view-img"
+                :src="`/api/cards/${detail.card.id}/code-view/sequence`"
+                alt="关键路径时序图"
+              >
+              <div
+                v-else-if="artifactFields('code_sequence').mermaid"
+                class="mermaid-wrap"
+                :key="detail.card.id + '-seq'"
+              >
+                <pre class="mermaid">{{ artifactFields('code_sequence').mermaid }}</pre>
+              </div>
+              <p
+                v-if="artifactFields('code_sequence').render_error && artifactFields('code_sequence').render_error !== 'plantuml not installed'"
+                class="muted"
+              >
+                PlantUML 未渲染（{{ artifactFields('code_sequence').render_error }}），已用浏览器内时序图。
+              </p>
+              <img
+                v-if="artifactFields('code_sequence').collab_png"
+                class="code-view-img"
+                :src="`/api/cards/${detail.card.id}/code-view/collab`"
+                alt="模块协作图"
+              >
+              <details v-if="artifactFields('code_sequence').puml" class="file-toggle">
+                <summary>PlantUML 源码</summary>
+                <pre class="mono small">{{ artifactFields('code_sequence').puml }}</pre>
+              </details>
+              <details v-if="artifactFields('code_sequence').collab_puml" class="file-toggle">
+                <summary>协作图 PlantUML</summary>
+                <pre class="mono small">{{ artifactFields('code_sequence').collab_puml }}</pre>
+              </details>
+            </template>
           </div>
         </template>
 

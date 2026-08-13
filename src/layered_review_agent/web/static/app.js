@@ -1,4 +1,4 @@
-const { createApp, ref, onMounted, onUnmounted } = Vue;
+const { createApp, ref, onMounted, onUnmounted, nextTick } = Vue;
 
 createApp({
   setup() {
@@ -236,6 +236,8 @@ createApp({
         checklist.value = detail.value.checklist || {};
         fullDiff.value = null;
         drawerFull.value = false;
+        await nextTick();
+        await renderMermaid();
       } catch (e) {
         error.value = String(e.message || e);
       }
@@ -267,6 +269,27 @@ createApp({
       } finally {
         diffLoading.value = false;
       }
+    }
+
+    async function renderMermaid() {
+      const nodes = document.querySelectorAll(".mermaid-wrap .mermaid");
+      if (!nodes.length || !window.mermaid) return;
+      try {
+        await window.mermaid.run({ nodes });
+      } catch (_) {
+        /* mermaid parse errors are non-fatal */
+      }
+    }
+
+    function codeViewSkipReason(reason) {
+      return (
+        {
+          disabled: "配置已关闭 code_view",
+          r0_skip: "R0 自动放行，不画图",
+          r1_short_path: "R1 且关键路径过短",
+          build_failed: "生成失败（不影响评审）",
+        }[reason] || reason || "已跳过"
+      );
     }
 
     function canRun(card) {
@@ -368,6 +391,13 @@ createApp({
     }
 
     onMounted(async () => {
+      if (window.mermaid) {
+        window.mermaid.initialize({
+          startOnLoad: false,
+          theme: "neutral",
+          securityLevel: "strict",
+        });
+      }
       await loadMeta();
       await refresh();
       timer = setInterval(refresh, 3000);
@@ -417,6 +447,7 @@ createApp({
       extOf,
       shortenPath,
       formatEvent,
+      codeViewSkipReason,
     };
   },
 }).mount("#app");
