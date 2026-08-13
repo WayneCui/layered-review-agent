@@ -39,6 +39,7 @@ header {
 .import-bar textarea {
   width: 100%; min-height: 48px; resize: vertical; font-family: inherit;
 }
+.import-bar textarea:disabled { background: #f5f5f4; color: #78716c; }
 .import-bar.secondary { border-top: none; padding-top: 0; }
 .import-bar .hint { font-size: 11px; color: #78716c; align-self: center; }
 .import-bar select { max-width: 420px; }

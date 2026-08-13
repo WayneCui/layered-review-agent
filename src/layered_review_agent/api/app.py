@@ -17,9 +17,11 @@ from layered_review_agent.db.migrations import connect, init_db
 from layered_review_agent.db.repository import CardRepository
 from layered_review_agent.git_source import (
     GitSourceError,
+    commit_message_payload,
     commit_parent,
     list_branches,
     list_commits,
+    spec_from_commit_message,
 )
 from layered_review_agent.orchestrator import Orchestrator
 from layered_review_agent.pipeline.board_patterns import aggregate_batch_patterns
@@ -33,6 +35,7 @@ class ImportBody(BaseModel):
     head_ref: str = "HEAD"
     commit_sha: str | None = None  # if set: import single commit (parent..sha)
     acceptance_criteria: str = ""
+    spec_mode: str = "shared"  # shared | per_commit
     title: str | None = None
 
 
@@ -57,6 +60,7 @@ class ImportBatchBody(BaseModel):
     base_ref: str | None = None
     start_sha: str | None = None  # exclusive: import commits after this
     acceptance_criteria: str = ""
+    spec_mode: str = "shared"  # shared | per_commit
     limit: int = 100
     auto_run: bool = True
     concurrency: int | None = None
@@ -150,21 +154,33 @@ def create_app(config: AgentConfig | None = None) -> FastAPI:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         return {"commits": [c.to_dict() for c in commits]}
 
+    @app.get("/api/git/commit-message")
+    def git_commit_message(repo_path: str, sha: str) -> dict[str, Any]:
+        try:
+            return commit_message_payload(repo_path, sha)
+        except GitSourceError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
     @app.post("/api/cards/import")
     def import_card(body: ImportBody) -> dict[str, Any]:
         try:
             base_ref = body.base_ref
             head_ref = body.head_ref
+            criteria = body.acceptance_criteria
             if body.mode == "branch" and body.commit_sha:
                 # Single-commit card: parent..sha
                 head_ref = body.commit_sha
                 base_ref = commit_parent(body.repo_path, body.commit_sha)
+                if (body.spec_mode or "shared").strip() == "per_commit":
+                    criteria = spec_from_commit_message(
+                        body.repo_path, body.commit_sha
+                    )
             card = orch.import_card(
                 repo_path=body.repo_path,
                 mode=body.mode,
                 base_ref=base_ref,
                 head_ref=head_ref,
-                acceptance_criteria=body.acceptance_criteria,
+                acceptance_criteria=criteria,
                 title=body.title,
             )
         except GitSourceError as exc:
@@ -180,9 +196,10 @@ def create_app(config: AgentConfig | None = None) -> FastAPI:
                 base_ref=body.base_ref,
                 start_sha=body.start_sha,
                 acceptance_criteria=body.acceptance_criteria,
+                spec_mode=body.spec_mode,
                 limit=body.limit,
             )
-        except GitSourceError as exc:
+        except (GitSourceError, ValueError) as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         if not cards:
             return {

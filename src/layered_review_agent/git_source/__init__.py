@@ -21,6 +21,8 @@ from layered_review_agent.git_source.refs import (
     commit_parent,
     list_branches,
     list_commits,
+    commit_message_payload,
+    spec_from_commit_message,
 )
 
 __all__ = [
@@ -31,6 +33,7 @@ __all__ = [
     "backfill_hunk_ids",
     "coerce_hunk_id",
     "collect_diff",
+    "commit_message_payload",
     "commit_parent",
     "default_base_ref",
     "extract_added_symbols",
@@ -40,4 +43,5 @@ __all__ = [
     "list_commits",
     "parse_hunks",
     "resolve_repo",
+    "spec_from_commit_message",
 ]

@@ -10,7 +10,11 @@ from typing import Any
 from layered_review_agent.config import AgentConfig
 from layered_review_agent.db.repository import CardRepository, new_id
 from layered_review_agent.git_source.diff import DiffSummary, collect_diff
-from layered_review_agent.git_source.refs import commit_parent, list_commits
+from layered_review_agent.git_source.refs import (
+    commit_parent,
+    list_commits,
+    spec_from_commit_message,
+)
 from layered_review_agent.llm.client import LlmClient, build_llm
 from layered_review_agent.pipeline.deep_path import build_attention_packet
 from layered_review_agent.pipeline.gate import run_gate
@@ -84,9 +88,18 @@ class Orchestrator:
         base_ref: str | None = None,
         start_sha: str | None = None,
         acceptance_criteria: str = "",
+        spec_mode: str = "shared",
         limit: int = 100,
     ) -> list[dict[str, Any]]:
-        """Create one card per commit in start..head (or base..head), oldest first."""
+        """Create one card per commit in start..head (or base..head), oldest first.
+
+        spec_mode=shared: every card gets acceptance_criteria.
+        spec_mode=per_commit: each card gets that commit's full message when
+        it has a body; subject-only commits stay without spec.
+        """
+        mode = (spec_mode or "shared").strip()
+        if mode not in ("shared", "per_commit"):
+            raise ValueError(f"invalid spec_mode: {spec_mode}")
         range_base = start_sha or base_ref
         commits = list_commits(
             repo_path,
@@ -98,15 +111,21 @@ class Orchestrator:
         if not commits:
             return []
         batch_id = new_id()
+        shared = (acceptance_criteria or "").strip()
         cards: list[dict[str, Any]] = []
         for c in commits:
             parent = commit_parent(repo_path, c.sha)
+            criteria = (
+                spec_from_commit_message(repo_path, c.sha)
+                if mode == "per_commit"
+                else shared
+            )
             card = self.import_card(
                 repo_path=repo_path,
                 mode="branch",
                 base_ref=parent,
                 head_ref=c.sha,
-                acceptance_criteria=acceptance_criteria,
+                acceptance_criteria=criteria,
                 title=c.subject,
                 batch_id=batch_id,
             )

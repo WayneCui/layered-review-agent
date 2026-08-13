@@ -124,3 +124,114 @@ def test_import_batch_after_start_sha(tmp_path: Path, feature_repo: Path):
         if not inbox["cards"]:
             break
         time.sleep(0.1)
+
+
+def test_import_batch_shared_spec(tmp_path: Path, feature_repo: Path):
+    cfg = AgentConfig(
+        data_dir=tmp_path / "data",
+        db_path=tmp_path / "data" / "shared.db",
+        max_loc=10000,
+        llm=LlmConfig(enabled=False),
+    )
+    conn = connect(cfg.resolved_db_path())
+    init_db(conn)
+    orch = Orchestrator(repo=CardRepository(conn), config=cfg, llm=FakeLlm())
+    cards = orch.import_batch_after_start(
+        repo_path=str(feature_repo),
+        base_ref="main",
+        head_ref="feature",
+        acceptance_criteria="一次会话的原始 prompt",
+        spec_mode="shared",
+    )
+    assert {c["acceptance_criteria"] for c in cards} == {"一次会话的原始 prompt"}
+
+
+def test_import_batch_per_commit_uses_body_only(tmp_path: Path):
+    repo = tmp_path / "mixed"
+    repo.mkdir()
+    _git(repo, "init")
+    _git(repo, "config", "user.email", "t@e.com")
+    _git(repo, "config", "user.name", "T")
+    (repo / "a.txt").write_text("0\n", encoding="utf-8")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "init")
+    _git(repo, "branch", "-M", "main")
+    _git(repo, "checkout", "-b", "feature")
+    (repo / "a.txt").write_text("1\n", encoding="utf-8")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "feat: subject only")
+    (repo / "a.txt").write_text("2\n", encoding="utf-8")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "feat: with body\n\nMust keep the public API.")
+
+    cfg = AgentConfig(
+        data_dir=tmp_path / "data",
+        db_path=tmp_path / "data" / "per.db",
+        max_loc=10000,
+        llm=LlmConfig(enabled=False),
+    )
+    conn = connect(cfg.resolved_db_path())
+    init_db(conn)
+    orch = Orchestrator(repo=CardRepository(conn), config=cfg, llm=FakeLlm())
+    cards = orch.import_batch_after_start(
+        repo_path=str(repo),
+        base_ref="main",
+        head_ref="feature",
+        acceptance_criteria="should be ignored",
+        spec_mode="per_commit",
+    )
+    by_title = {c["title"]: c["acceptance_criteria"] for c in cards}
+    assert by_title["feat: subject only"] == ""
+    assert "Must keep the public API." in by_title["feat: with body"]
+    assert "should be ignored" not in by_title["feat: with body"]
+
+
+def test_import_single_per_commit_fills_spec(tmp_path: Path):
+    repo = tmp_path / "one"
+    repo.mkdir()
+    _git(repo, "init")
+    _git(repo, "config", "user.email", "t@e.com")
+    _git(repo, "config", "user.name", "T")
+    (repo / "a.txt").write_text("0\n", encoding="utf-8")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "init")
+    _git(repo, "branch", "-M", "main")
+    (repo / "a.txt").write_text("1\n", encoding="utf-8")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "feat: with body\n\nMust keep the public API.")
+    sha = subprocess.run(
+        ["git", "-C", str(repo), "rev-parse", "HEAD"],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+
+    cfg = AgentConfig(
+        data_dir=tmp_path / "data",
+        db_path=tmp_path / "data" / "one.db",
+        llm=LlmConfig(enabled=False),
+    )
+    app = create_app(cfg)
+    client = TestClient(app)
+    r = client.get(
+        "/api/git/commit-message",
+        params={"repo_path": str(repo), "sha": sha},
+    )
+    assert r.status_code == 200
+    assert "Must keep the public API." in r.json()["spec"]
+
+    r = client.post(
+        "/api/cards/import",
+        json={
+            "repo_path": str(repo),
+            "mode": "branch",
+            "base_ref": "main",
+            "head_ref": "main",
+            "commit_sha": sha,
+            "acceptance_criteria": "should be ignored",
+            "spec_mode": "per_commit",
+        },
+    )
+    assert r.status_code == 200
+    assert "Must keep the public API." in r.json()["acceptance_criteria"]
+    assert "should be ignored" not in r.json()["acceptance_criteria"]

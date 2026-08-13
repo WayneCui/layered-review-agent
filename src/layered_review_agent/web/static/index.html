@@ -6,7 +6,7 @@
 <title>Layered Review Agent</title>
 <script src="https://unpkg.com/vue@3.5.13/dist/vue.global.prod.js"></script>
 <script src="https://unpkg.com/mermaid@11.4.1/dist/mermaid.min.js"></script>
-<link rel="stylesheet" href="/static/styles.css?v=spec-1">
+<link rel="stylesheet" href="/static/styles.css?v=spec-3">
 </head>
 <body>
 <div id="app">
@@ -45,7 +45,7 @@
       </select>
     </label>
     <label v-if="form.mode === 'branch'" class="grow">Commit
-      <select v-model="form.commit_sha" :disabled="commitsLoading || !commits.length">
+      <select v-model="form.commit_sha" :disabled="commitsLoading || !commits.length" @change="fillSpecFromCommit">
             <option value="">{{ commitsLoading ? '加载中…' : (commits.length ? '起点 commit（批量不含；单卡=审该提交）' : '该范围无 commit') }}</option>
         <option v-for="c in commits" :key="c.sha" :value="c.sha">{{ c.label }}</option>
       </select>
@@ -60,14 +60,25 @@
     >批量导入并 Run</button>
   </section>
   <section class="import-bar secondary">
+    <label v-if="form.mode === 'branch'">规格来源
+      <select v-model="form.spec_mode" @change="fillSpecFromCommit">
+        <option value="shared">共用这段</option>
+        <option value="per_commit">每卡用 commit 全文</option>
+      </select>
+    </label>
     <label class="grow">验收标准 / Agent prompt / 规格摘录
       <textarea
         v-model="form.acceptance_criteria"
         rows="2"
-        placeholder="可选：粘贴验收标准、生成这段代码的 prompt，或规格摘录"
+        :disabled="form.mode === 'branch' && form.spec_mode === 'per_commit'"
+        :placeholder="form.mode === 'branch' && form.spec_mode === 'per_commit'
+          ? '此模式不用这段：每张卡用该 commit 正文（仅标题不算规格）'
+          : '可选：粘贴验收标准、生成这段代码的 prompt，或规格摘录'"
       ></textarea>
     </label>
-    <span class="hint" v-if="form.mode === 'branch' && form.commit_sha">单卡：parent…所选 SHA；批量：所选 SHA 之后 → 分支 tip（不含起点）</span>
+    <span class="hint" v-if="form.mode === 'branch' && form.spec_mode === 'per_commit' && form.commit_sha">单卡：已按所选 commit 全文填入（仅标题则留空）；批量仍按每卡各自 message</span>
+    <span class="hint" v-else-if="form.mode === 'branch' && form.spec_mode === 'per_commit'">选一个 commit 会填入该条全文；批量导入则每张卡用各自 message</span>
+    <span class="hint" v-else-if="form.mode === 'branch' && form.commit_sha">单卡：parent…所选 SHA；批量：所选 SHA 之后 → 分支 tip（不含起点）</span>
     <span class="hint" v-else-if="form.mode === 'branch'">批量：Base…分支 全部 commit 各成一卡并限流并行 Run</span>
   </section>
 
@@ -580,6 +591,6 @@
     </div>
   </aside>
 </div>
-<script src="/static/app.js?v=spec-1"></script>
+<script src="/static/app.js?v=spec-3"></script>
 </body>
 </html>

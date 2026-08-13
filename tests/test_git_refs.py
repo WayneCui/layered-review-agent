@@ -11,6 +11,7 @@ from layered_review_agent.git_source.refs import (
     commit_parent,
     list_branches,
     list_commits,
+    spec_from_commit_message,
 )
 
 
@@ -59,3 +60,35 @@ def test_list_commits_and_parent(repo_with_commits: Path):
     assert parent
     # parent of newest should be the older feature commit
     assert parent.startswith(commits[1].sha[:7]) or parent == commits[1].sha
+
+
+def test_spec_from_commit_message_requires_body(tmp_path: Path):
+    repo = tmp_path / "msg"
+    repo.mkdir()
+    _git(repo, "init")
+    _git(repo, "config", "user.email", "t@e.com")
+    _git(repo, "config", "user.name", "T")
+    (repo / "a.txt").write_text("1\n", encoding="utf-8")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "feat: subject only")
+    _git(repo, "branch", "-M", "main")
+    subject_sha = subprocess.run(
+        ["git", "-C", str(repo), "rev-parse", "HEAD"],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+    assert spec_from_commit_message(repo, subject_sha) == ""
+
+    (repo / "a.txt").write_text("2\n", encoding="utf-8")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "feat: with body\n\nKeep the public API stable.")
+    body_sha = subprocess.run(
+        ["git", "-C", str(repo), "rev-parse", "HEAD"],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+    spec = spec_from_commit_message(repo, body_sha)
+    assert "Keep the public API stable." in spec
+    assert spec.startswith("feat: with body")

@@ -24,6 +24,7 @@ createApp({
       head_ref: "",
       commit_sha: "",
       acceptance_criteria: "",
+      spec_mode: "shared",
     });
     let timer = null;
 
@@ -82,6 +83,7 @@ createApp({
         });
         const data = await api(`/api/git/commits?${q}`);
         commits.value = data.commits || [];
+        await fillSpecFromCommit();
       } catch (e) {
         error.value = String(e.message || e);
         commits.value = [];
@@ -107,6 +109,24 @@ createApp({
       }
     }
 
+    async function fillSpecFromCommit() {
+      if (form.value.spec_mode !== "per_commit") return;
+      if (!form.value.repo_path || !form.value.commit_sha) {
+        form.value.acceptance_criteria = "";
+        return;
+      }
+      try {
+        const q = new URLSearchParams({
+          repo_path: form.value.repo_path,
+          sha: form.value.commit_sha,
+        });
+        const data = await api(`/api/git/commit-message?${q}`);
+        form.value.acceptance_criteria = data.spec || "";
+      } catch (e) {
+        error.value = String(e.message || e);
+      }
+    }
+
     async function importCard() {
       busy.value = true;
       error.value = "";
@@ -115,6 +135,7 @@ createApp({
           repo_path: form.value.repo_path,
           mode: form.value.mode,
           acceptance_criteria: form.value.acceptance_criteria,
+          spec_mode: form.value.spec_mode || "shared",
         };
         if (form.value.mode === "branch") {
           body.base_ref = form.value.base_ref || null;
@@ -146,6 +167,7 @@ createApp({
           head_ref: form.value.head_ref,
           start_sha: form.value.commit_sha || null,
           acceptance_criteria: form.value.acceptance_criteria,
+          spec_mode: form.value.spec_mode || "shared",
           auto_run: true,
         };
         const res = await api("/api/cards/import-batch", {
@@ -600,6 +622,7 @@ createApp({
       loadCommits,
       onRepoChange,
       onModeChange,
+      fillSpecFromCommit,
       runCard,
       advance,
       blockCard,

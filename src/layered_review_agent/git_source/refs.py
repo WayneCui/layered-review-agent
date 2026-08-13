@@ -87,6 +87,27 @@ def list_commits(
     return commits
 
 
+def _message_and_spec(raw: str) -> tuple[str, str]:
+    text = (raw or "").strip()
+    if not text:
+        return "", ""
+    body = "\n".join(text.splitlines()[1:]).strip()
+    return text, (text if body else "")
+
+
+def commit_message_payload(repo_path: str | Path, sha: str) -> dict[str, str]:
+    """Return full %B and spec (empty when the commit is subject-only)."""
+    repo = resolve_repo(repo_path)
+    raw = _run_git(repo, "log", "-1", "--pretty=%B", sha, check=False)
+    full, spec = _message_and_spec(raw)
+    return {"sha": sha, "full": full, "spec": spec}
+
+
+def spec_from_commit_message(repo_path: str | Path, sha: str) -> str:
+    """Full commit message if it has a body; empty when subject-only."""
+    return commit_message_payload(repo_path, sha)["spec"]
+
+
 def commit_parent(repo_path: str | Path, sha: str) -> str:
     """First parent of commit; fails for root commit."""
     repo = resolve_repo(repo_path)
