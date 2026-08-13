@@ -5,6 +5,7 @@ from __future__ import annotations
 from layered_review_agent.git_source.hunks import (
     backfill_hunk_ids,
     coerce_hunk_id,
+    hunk_locations,
     parse_hunks,
 )
 
@@ -35,6 +36,15 @@ def test_parse_two_hunks_stable_ids():
     assert hunks[1].header.startswith("@@ -10,3 +10,8 @@")
     assert "TokenStore" in hunks[0].preview
     assert parse_hunks(TWO_HUNKS)[0].hunk_id == "H1"
+
+
+def test_hunk_locations_are_slim():
+    rows = hunk_locations(TWO_HUNKS)
+    assert rows == [
+        {"hunk_id": "H1", "path": "src/auth/login.py", "new_start": 1},
+        {"hunk_id": "H2", "path": "src/auth/session.py", "new_start": 10},
+    ]
+    assert hunk_locations("") == []
 
 
 def test_empty_and_garbage_yield_empty():

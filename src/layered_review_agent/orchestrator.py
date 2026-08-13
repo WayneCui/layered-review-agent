@@ -10,6 +10,7 @@ from typing import Any
 from layered_review_agent.config import AgentConfig
 from layered_review_agent.db.repository import CardRepository, new_id
 from layered_review_agent.git_source.diff import DiffSummary, collect_diff
+from layered_review_agent.git_source.hunks import hunk_locations
 from layered_review_agent.git_source.refs import (
     commit_parent,
     list_commits,
@@ -76,6 +77,7 @@ class Orchestrator:
                     "effective_loc": diff.effective_loc,
                     "commit_subject": diff.commit_subject,
                     "patch_preview": (diff.patch or "")[:4000],
+                    "hunks": hunk_locations(diff.patch or ""),
                 },
             )
         return card
@@ -164,6 +166,7 @@ class Orchestrator:
             "stats": diff.to_stats(),
             "patch": diff.patch or "",
             "truncated": False,
+            "hunks": hunk_locations(diff.patch or ""),
         }
 
     def _load_diff(self, card: dict[str, Any]) -> DiffSummary:
@@ -240,6 +243,7 @@ class Orchestrator:
             **diff.to_stats(),
             "gate": result.to_dict(),
             "patch_preview": (diff.patch or "")[:2000],
+            "hunks": hunk_locations(diff.patch or ""),
         })
         if not result.ok:
             self.repo.transition(

@@ -568,6 +568,62 @@ createApp({
       el.classList.add("hunk-flash");
     }
 
+    function hunkRecords() {
+      const fromDiff = (fullDiff.value && fullDiff.value.hunks) || [];
+      if (fromDiff.length) return fromDiff;
+      const fromSummary = artifactFields("diff_summary").hunks || [];
+      if (fromSummary.length) return fromSummary;
+      return artifactFields("code_sequence").hunks || [];
+    }
+
+    function hunkLocation(hunkId) {
+      const id = hunkId && /^H\d+$/.test(hunkId) ? hunkId : "";
+      if (!id || !detail.value) return null;
+      const rec = hunkRecords().find((h) => h && h.hunk_id === id);
+      if (!rec || !rec.path) return null;
+      const repo = String(detail.value.card.repo_path || "").replace(/\/+$/, "");
+      const rel = String(rec.path).replace(/^\/+/, "");
+      if (!repo || !rel || rel.includes("..")) return null;
+      const line = Number(rec.new_start) || 1;
+      return { path: rel, line, absPath: repo + "/" + rel };
+    }
+
+    function ideaHref(hunkId) {
+      const loc = hunkLocation(hunkId);
+      if (!loc) return "";
+      return "idea://open?file=" + encodeURI(loc.absPath) + "&line=" + loc.line;
+    }
+
+    function canOpenInIdea() {
+      return Boolean(detail.value && detail.value.card.mode === "dirty");
+    }
+
+    function ideaTitle(hunkId) {
+      const loc = hunkLocation(hunkId);
+      const where = loc ? loc.path + ":" + loc.line : "";
+      if (!canOpenInIdea()) {
+        return "仅 dirty / 工作区卡片可打开 IDEA" + (where ? " · " + where : "");
+      }
+      return where ? "在 IDEA 打开 " + where : "在 IDEA 打开";
+    }
+
+    async function openInIdea(hunkId) {
+      if (!canOpenInIdea() || !detail.value) return;
+      if (!hunkLocation(hunkId)) {
+        await loadFullDiff(detail.value.card.id);
+      }
+      const href = ideaHref(hunkId);
+      if (!href) {
+        error.value = "无法定位到文件行";
+        return;
+      }
+      const a = document.createElement("a");
+      a.href = href;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    }
+
     async function jumpToHunk(hunkId) {
       if (!detail.value) return;
       const box = document.getElementById("full-diff-details");
@@ -689,6 +745,9 @@ createApp({
       hunkIdFromMessage,
       pathAnchor,
       jumpToHunk,
+      canOpenInIdea,
+      ideaTitle,
+      openInIdea,
       similarHelpers,
       mechEmpty,
       coverageClass,

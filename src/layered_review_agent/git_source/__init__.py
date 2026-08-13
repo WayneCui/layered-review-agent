@@ -15,6 +15,7 @@ from layered_review_agent.git_source.hunks import (
     backfill_hunk_ids,
     coerce_hunk_id,
     format_hunks_for_prompt,
+    hunk_locations,
     parse_hunks,
 )
 from layered_review_agent.git_source.refs import (
@@ -40,6 +41,7 @@ __all__ = [
     "extract_added_symbols",
     "extract_removed_symbols",
     "format_hunks_for_prompt",
+    "hunk_locations",
     "list_branches",
     "list_commits",
     "parse_hunks",

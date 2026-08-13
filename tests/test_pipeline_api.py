@@ -153,6 +153,10 @@ def test_api_board_and_import(tmp_path: Path, git_repo: Path):
     r = client.get(f"/api/cards/{card_id}/diff")
     assert r.status_code == 200
     assert r.json()["stats"]["file_count"] >= 1
+    hunks = r.json()["hunks"]
+    assert hunks
+    assert hunks[0]["hunk_id"] == "H1"
+    assert "path" in hunks[0] and "new_start" in hunks[0]
 
     r = client.get("/")
     assert r.status_code == 200

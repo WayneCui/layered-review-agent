@@ -316,6 +316,22 @@ header {
   white-space: nowrap;
 }
 .hunk-link:hover { background: #dbeafe; }
+.hunk-link.idea {
+  border-color: #c4b5fd;
+  background: #f5f3ff;
+  color: #6d28d9;
+}
+.hunk-link.idea:hover { background: #ede9fe; }
+.hunk-link:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.diff-line.diff-hunk {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.diff-line.diff-hunk > span { flex: 1; min-width: 0; }
 .msg-list {
   margin: 0 8px 8px 24px;
   font-size: 12px;

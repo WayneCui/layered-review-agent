@@ -40,6 +40,13 @@ class DiffHunk:
             "preview": self.preview,
         }
 
+    def to_location(self) -> dict[str, Any]:
+        return {
+            "hunk_id": self.hunk_id,
+            "path": self.path,
+            "new_start": self.new_start,
+        }
+
 
 def parse_hunks(patch: str) -> list[DiffHunk]:
     """Split a unified diff into hunks.
@@ -109,6 +116,11 @@ def parse_hunks(patch: str) -> list[DiffHunk]:
             body.append(line)
     flush()
     return hunks
+
+
+def hunk_locations(patch: str) -> list[dict[str, Any]]:
+    """Slim {hunk_id, path, new_start} for IDE jump. Never raises."""
+    return [h.to_location() for h in parse_hunks(patch or "")]
 
 
 def coerce_hunk_id(raw: Any, allowed: set[str]) -> str | None:

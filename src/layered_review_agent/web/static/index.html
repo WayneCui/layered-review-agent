@@ -6,7 +6,7 @@
 <title>Layered Review Agent</title>
 <script src="https://unpkg.com/vue@3.5.13/dist/vue.global.prod.js"></script>
 <script src="https://unpkg.com/mermaid@11.4.1/dist/mermaid.min.js"></script>
-<link rel="stylesheet" href="/static/styles.css?v=path-1">
+<link rel="stylesheet" href="/static/styles.css?v=idea-1">
 </head>
 <body>
 <div id="app">
@@ -248,7 +248,16 @@
                     class="diff-line"
                     :class="l.cls"
                     :id="l.hunkId ? 'hunk-' + l.hunkId : undefined"
-                  >{{ l.text }}</div>
+                  ><span>{{ l.text }}</span>
+                    <button
+                      v-if="l.hunkId"
+                      type="button"
+                      class="hunk-link idea"
+                      :title="ideaTitle(l.hunkId)"
+                      :disabled="!canOpenInIdea()"
+                      @click.prevent.stop="openInIdea(l.hunkId)"
+                    >IDEA</button>
+                  </div>
                 </div>
               </template>
             </details>
@@ -375,6 +384,14 @@
                   title="跳到这段 diff"
                   @click.prevent.stop="jumpToHunk(part.hunk_id)"
                 >跳到 {{ part.hunk_id }}</button>
+                <button
+                  v-if="part.hunk_id"
+                  type="button"
+                  class="hunk-link idea"
+                  :title="ideaTitle(part.hunk_id)"
+                  :disabled="!canOpenInIdea()"
+                  @click.prevent.stop="openInIdea(part.hunk_id)"
+                >IDEA</button>
                 <span v-else>{{ part.text }}</span>
               </template>
             </p>
@@ -393,6 +410,13 @@
                         title="跳到这段 diff"
                         @click.prevent.stop="jumpToHunk(pathAnchor(i))"
                       >跳到 {{ pathAnchor(i) }}</button>
+                      <button
+                        type="button"
+                        class="hunk-link idea"
+                        :title="ideaTitle(pathAnchor(i))"
+                        :disabled="!canOpenInIdea()"
+                        @click.prevent.stop="openInIdea(pathAnchor(i))"
+                      >IDEA</button>
                     </span>
                   </label>
                 </li>
@@ -413,6 +437,13 @@
                     title="跳到这段 diff"
                     @click.prevent.stop="jumpToHunk(c.hunk_id)"
                   >跳到 {{ c.hunk_id }}</button>
+                  <button
+                    type="button"
+                    class="hunk-link idea"
+                    :title="ideaTitle(c.hunk_id)"
+                    :disabled="!canOpenInIdea()"
+                    @click.prevent.stop="openInIdea(c.hunk_id)"
+                  >IDEA</button>
                 </li>
               </ul>
             </div>
@@ -490,6 +521,13 @@
                     title="跳到这段 diff"
                     @click.prevent.stop="jumpToHunk(hunkIdFromMessage(m, i))"
                   >跳到 {{ hunkIdFromMessage(m, i) }}</button>
+                  <button
+                    type="button"
+                    class="hunk-link idea"
+                    :title="ideaTitle(hunkIdFromMessage(m, i))"
+                    :disabled="!canOpenInIdea()"
+                    @click.prevent.stop="openInIdea(hunkIdFromMessage(m, i))"
+                  >IDEA</button>
                 </li>
               </ol>
               <p
@@ -589,6 +627,6 @@
     </div>
   </aside>
 </div>
-<script src="/static/app.js?v=path-1"></script>
+<script src="/static/app.js?v=idea-1"></script>
 </body>
 </html>
