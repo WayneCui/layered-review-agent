@@ -6,7 +6,7 @@
 <title>Layered Review Agent</title>
 <script src="https://unpkg.com/vue@3.5.13/dist/vue.global.prod.js"></script>
 <script src="https://unpkg.com/mermaid@11.4.1/dist/mermaid.min.js"></script>
-<link rel="stylesheet" href="/static/styles.css?v=title-3">
+<link rel="stylesheet" href="/static/styles.css?v=locate-1">
 </head>
 <body>
 <div id="app">
@@ -338,6 +338,18 @@
         <template v-if="latestArtifact('mech_findings')">
           <h3>机械扫描 <span class="trust mech">机械</span></h3>
           <div class="artifact">
+            <div v-if="changeMap() && !changeMap().skipped && changeMap().mermaid">
+              <div class="artifact-kind sub">变更定位图</div>
+              <div class="mermaid-wrap" :key="detail.card.id + '-locate'">
+                <pre class="mermaid">{{ changeMap().mermaid }}</pre>
+              </div>
+              <p v-if="(changeMap().notes || []).length" class="muted">
+                {{ (changeMap().notes || []).join(' ') }}
+              </p>
+            </div>
+            <p v-else-if="changeMap() && changeMap().skipped" class="muted">
+              未生成定位图{{ changeMap().reason ? '：' + changeMap().reason : '' }}
+            </p>
             <div v-if="(artifactFields('mech_findings').unresolved_calls || []).length">
               <div class="artifact-kind sub">未解析调用</div>
               <ul class="reason-list">
@@ -654,6 +666,6 @@
     </div>
   </aside>
 </div>
-<script src="/static/app.js?v=title-3"></script>
+<script src="/static/app.js?v=locate-1"></script>
 </body>
 </html>

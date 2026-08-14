@@ -22,7 +22,8 @@ from layered_review_agent.pipeline.deep_path import build_attention_packet
 from layered_review_agent.pipeline.gate import run_gate
 from layered_review_agent.pipeline.intent import IntentResult, run_intent
 from layered_review_agent.pipeline.knowledge import build_author_quiz, record_decision
-from layered_review_agent.pipeline.mech_scan import run_mech_scan
+from layered_review_agent.pipeline.change_map import build_change_map
+from layered_review_agent.pipeline.mech_scan import MechFindings, run_mech_scan
 from layered_review_agent.pipeline.path_coverage import attach_path_coverage
 from layered_review_agent.pipeline.recitation import organize_recitation
 from layered_review_agent.pipeline.risk import classify_risk
@@ -319,8 +320,7 @@ class Orchestrator:
         self.repo.add_artifact(card["id"], "risk_report", risk.to_dict())
         if risk.route == "done":
             # Still attach a minimal packet then Done
-            mech = run_mech_scan(diff)
-            self.repo.add_artifact(card["id"], "mech_findings", mech.to_dict())
+            mech = self._store_mech(card, diff)
             packet = {
                 "intent_alignment": None,
                 "risk_tier": risk.tier,
@@ -378,8 +378,7 @@ class Orchestrator:
                 raw=p,
             )
 
-        mech = run_mech_scan(diff)
-        self.repo.add_artifact(card["id"], "mech_findings", mech.to_dict())
+        mech = self._store_mech(card, diff)
         packet = build_attention_packet(
             diff, self.llm, intent=intent, risk=risk, mech=mech
         )
@@ -442,6 +441,21 @@ class Orchestrator:
             }
         self.repo.add_artifact(card["id"], "code_sequence", payload)
         return payload
+
+    def _store_mech(self, card: dict[str, Any], diff: DiffSummary) -> MechFindings:
+        """Scan + attach locate map. Locate failure must not block L4."""
+        mech = run_mech_scan(diff)
+        payload = mech.to_dict()
+        try:
+            payload["locate"] = build_change_map(diff, mech).to_dict()
+        except Exception as exc:  # noqa: BLE001
+            payload["locate"] = {
+                "skipped": True,
+                "reason": "build_failed",
+                "error": str(exc)[:200],
+            }
+        self.repo.add_artifact(card["id"], "mech_findings", payload)
+        return mech
 
     def retry_code_view(self, card_id: str) -> dict[str, Any]:
         """Rebuild code_sequence only. Does not move the card."""

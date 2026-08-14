@@ -1,0 +1,55 @@
+"""Diff-scoped change location map (who uses / changed / depends on)."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from layered_review_agent.git_source.diff import DiffSummary
+from layered_review_agent.pipeline.change_map import build_change_map
+from layered_review_agent.pipeline.mech_scan import MechFindings
+
+
+def _diff(files: list[str]) -> DiffSummary:
+    return DiffSummary(
+        repo_path=Path("/tmp/x"),
+        repo_name="x",
+        base_ref="HEAD",
+        head_ref="HEAD",
+        mode="dirty",
+        title="t",
+        files=files,
+    )
+
+
+def _mech(**kwargs: object) -> MechFindings:
+    return MechFindings(duplicate_helpers=[], **kwargs)
+
+
+def test_files_only_has_changed_subgraph():
+    m = build_change_map(_diff(["src/a.py", "src/b.py"]), _mech())
+    assert not m.skipped
+    assert "本次改动" in m.mermaid
+    assert "src/a.py" in m.changed
+    assert "谁在用" not in m.mermaid
+    assert "它依赖" not in m.mermaid
+
+
+def test_blast_radius_as_upstream():
+    m = build_change_map(
+        _diff(["helpers.py"]),
+        _mech(
+            blast_radius=[
+                {"symbol": "shared_util", "sample_files": ["a.py", "b.py", "helpers.py"]}
+            ]
+        ),
+    )
+    assert "谁在用" in m.mermaid
+    assert "a.py" in m.upstream
+    assert "helpers.py" not in m.upstream
+
+
+def test_empty_files_skipped():
+    m = build_change_map(_diff([]), _mech())
+    assert m.skipped
+    assert m.reason == "no_files"
+    assert not m.mermaid
