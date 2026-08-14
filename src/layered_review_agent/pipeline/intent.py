@@ -10,7 +10,7 @@ from typing import Any
 from layered_review_agent.git_source.diff import DiffSummary
 from layered_review_agent.llm.client import LlmClient
 
-_PATCH_CAP = 80_000
+_PATCH_CAP = 512_000
 _GIT_B = re.compile(r"^diff --git a/.+ b/(.+)$")
 
 

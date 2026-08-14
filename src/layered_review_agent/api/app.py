@@ -34,7 +34,7 @@ class ImportBody(BaseModel):
     mode: str = Field(default="branch", pattern="^(branch|dirty)$")
     base_ref: str | None = None
     head_ref: str = "HEAD"
-    commit_sha: str | None = None  # if set: import single commit (parent..sha)
+    commit_sha: str | None = None  # set: parent..sha; omit: base...head stacked diff
     acceptance_criteria: str = ""
     spec_mode: str = "shared"  # shared | per_commit
     title: str | None = None

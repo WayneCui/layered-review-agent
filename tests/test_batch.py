@@ -237,3 +237,64 @@ def test_import_single_per_commit_fills_spec(tmp_path: Path):
     assert r.status_code == 200
     assert "Must keep the public API." in r.json()["acceptance_criteria"]
     assert "should be ignored" not in r.json()["acceptance_criteria"]
+
+
+def test_import_branch_range_without_commit_sha(tmp_path: Path):
+    """No commit_sha → one card for merge-base(base, head)...head, not a single commit."""
+    repo = tmp_path / "demo"
+    repo.mkdir()
+    _git(repo, "init")
+    _git(repo, "config", "user.email", "t@e.com")
+    _git(repo, "config", "user.name", "T")
+    (repo / "a.txt").write_text("0\n", encoding="utf-8")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "init")
+    _git(repo, "branch", "-M", "main")
+    _git(repo, "checkout", "-b", "feature")
+    (repo / "b.txt").write_text("b\n", encoding="utf-8")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "add b")
+    (repo / "c.txt").write_text("c\n", encoding="utf-8")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "add c")
+    tip = subprocess.run(
+        ["git", "-C", str(repo), "rev-parse", "HEAD"],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+
+    cfg = AgentConfig(
+        data_dir=tmp_path / "data",
+        db_path=tmp_path / "data" / "range.db",
+        max_loc=10000,
+        llm=LlmConfig(enabled=False),
+    )
+    client = TestClient(create_app(cfg))
+    whole = client.post(
+        "/api/cards/import",
+        json={
+            "repo_path": str(repo),
+            "mode": "branch",
+            "base_ref": "main",
+            "head_ref": "feature",
+        },
+    )
+    assert whole.status_code == 200
+    card = whole.json()
+    assert sorted(card["loc_stats"]["files"]) == ["b.txt", "c.txt"]
+    assert card["head_ref"] == "feature"
+    assert card["base_ref"] == "main"
+
+    one = client.post(
+        "/api/cards/import",
+        json={
+            "repo_path": str(repo),
+            "mode": "branch",
+            "base_ref": "main",
+            "head_ref": "feature",
+            "commit_sha": tip,
+        },
+    )
+    assert one.status_code == 200
+    assert one.json()["loc_stats"]["files"] == ["c.txt"]
