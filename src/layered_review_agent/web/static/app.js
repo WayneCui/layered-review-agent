@@ -705,17 +705,26 @@ createApp({
       return artifactFields("mech_findings").locate || null;
     }
 
+    function readGuide() {
+      return artifactFields("mech_findings").guide || null;
+    }
+
     function mechEmpty() {
       const f = artifactFields("mech_findings");
       const locate = f.locate || {};
+      const guide = f.guide || {};
       const hasMap = Boolean(!locate.skipped && locate.mermaid);
+      const hasGuide = Boolean(
+        (guide.read_order || []).length || (guide.entries || []).length
+      );
       return (
         !(f.unresolved_calls || []).length &&
         !(f.unresolved_imports || []).length &&
         !(f.blast_radius || []).length &&
         !similarHelpers().length &&
         !(f.suspicious_calls || []).length &&
-        !hasMap
+        !hasMap &&
+        !hasGuide
       );
     }
 
@@ -811,6 +820,7 @@ createApp({
       openInIdea,
       similarHelpers,
       changeMap,
+      readGuide,
       mechEmpty,
       coverageClass,
       canRun,

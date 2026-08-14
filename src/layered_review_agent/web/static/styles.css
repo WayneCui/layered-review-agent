@@ -388,6 +388,12 @@ header {
   border-top: 1px solid #f5f5f4;
 }
 .mermaid-wrap .mermaid { margin: 0; }
+.read-order {
+  list-style: decimal; margin: 4px 8px 8px 22px; font-size: 12px; color: #57534e;
+}
+.read-order li { margin: 6px 0; }
+.read-order .read-path { font-weight: 600; color: #1c1917; margin: 0 4px; }
+.read-order .hunk-link, .reason-list .hunk-link { margin-left: 6px; }
 
 .recitation-hint { padding: 0 8px 8px; }
 .recitation-input {

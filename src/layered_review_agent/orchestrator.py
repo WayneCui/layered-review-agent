@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import shutil
 import threading
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from typing import Any
@@ -24,6 +25,7 @@ from layered_review_agent.pipeline.intent import IntentResult, run_intent
 from layered_review_agent.pipeline.knowledge import build_author_quiz, record_decision
 from layered_review_agent.pipeline.change_map import build_change_map
 from layered_review_agent.pipeline.mech_scan import MechFindings, run_mech_scan
+from layered_review_agent.pipeline.read_guide import build_read_guide
 from layered_review_agent.pipeline.path_coverage import attach_path_coverage
 from layered_review_agent.pipeline.recitation import organize_recitation
 from layered_review_agent.pipeline.risk import classify_risk
@@ -443,19 +445,28 @@ class Orchestrator:
         return payload
 
     def _store_mech(self, card: dict[str, Any], diff: DiffSummary) -> MechFindings:
-        """Scan + attach locate map. Locate failure must not block L4."""
+        """Scan + attach locate/guide. Extra failures must not block L4."""
         mech = run_mech_scan(diff)
         payload = mech.to_dict()
+        payload["locate"] = self._safe_extra(
+            lambda: build_change_map(diff, mech).to_dict()
+        )
+        payload["guide"] = self._safe_extra(
+            lambda: build_read_guide(diff, mech).to_dict()
+        )
+        self.repo.add_artifact(card["id"], "mech_findings", payload)
+        return mech
+
+    @staticmethod
+    def _safe_extra(build: Callable[[], dict[str, Any]]) -> dict[str, Any]:
         try:
-            payload["locate"] = build_change_map(diff, mech).to_dict()
+            return build()
         except Exception as exc:  # noqa: BLE001
-            payload["locate"] = {
+            return {
                 "skipped": True,
                 "reason": "build_failed",
                 "error": str(exc)[:200],
             }
-        self.repo.add_artifact(card["id"], "mech_findings", payload)
-        return mech
 
     def retry_code_view(self, card_id: str) -> dict[str, Any]:
         """Rebuild code_sequence only. Does not move the card."""

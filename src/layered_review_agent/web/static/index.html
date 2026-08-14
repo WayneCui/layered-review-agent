@@ -6,7 +6,7 @@
 <title>Layered Review Agent</title>
 <script src="https://unpkg.com/vue@3.5.13/dist/vue.global.prod.js"></script>
 <script src="https://unpkg.com/mermaid@11.4.1/dist/mermaid.min.js"></script>
-<link rel="stylesheet" href="/static/styles.css?v=locate-1">
+<link rel="stylesheet" href="/static/styles.css?v=guide-1">
 </head>
 <body>
 <div id="app">
@@ -338,6 +338,44 @@
         <template v-if="latestArtifact('mech_findings')">
           <h3>机械扫描 <span class="trust mech">机械</span></h3>
           <div class="artifact">
+            <div v-if="readGuide() && (readGuide().read_order || []).length">
+              <div class="artifact-kind sub">阅读顺序</div>
+              <ol class="read-order">
+                <li v-for="(row, i) in readGuide().read_order" :key="'ro'+i">
+                  <span class="chip">{{ row.role_zh || row.role }}</span>
+                  <span class="read-path">{{ row.path }}</span>
+                  <span class="muted">{{ row.why }}</span>
+                  <button
+                    v-if="row.hunk_id"
+                    type="button"
+                    class="hunk-link"
+                    title="跳到这段 diff"
+                    @click.prevent.stop="jumpToHunk(row.hunk_id)"
+                  >跳到 {{ row.hunk_id }}</button>
+                </li>
+              </ol>
+            </div>
+            <div v-if="readGuide() && (readGuide().entries || []).length">
+              <div class="artifact-kind sub">入口锚点</div>
+              <ul class="reason-list">
+                <li v-for="(e, i) in readGuide().entries" :key="'en'+i">
+                  <span class="chip">{{ e.kind_zh || e.kind }}</span>
+                  {{ e.path }}<template v-if="e.symbol"> · {{ e.symbol }}</template>
+                  <span class="muted">{{ e.evidence }}</span>
+                  <span v-if="!e.in_diff" class="muted">（不在本次 diff）</span>
+                  <button
+                    v-if="e.hunk_id"
+                    type="button"
+                    class="hunk-link"
+                    title="跳到这段 diff"
+                    @click.prevent.stop="jumpToHunk(e.hunk_id)"
+                  >跳到 {{ e.hunk_id }}</button>
+                </li>
+              </ul>
+            </div>
+            <p v-if="readGuide() && (readGuide().notes || []).length" class="muted">
+              {{ (readGuide().notes || []).join(' ') }}
+            </p>
             <div v-if="changeMap() && !changeMap().skipped && changeMap().mermaid">
               <div class="artifact-kind sub">变更定位图</div>
               <div class="mermaid-wrap" :key="detail.card.id + '-locate'">
@@ -666,6 +704,6 @@
     </div>
   </aside>
 </div>
-<script src="/static/app.js?v=locate-1"></script>
+<script src="/static/app.js?v=guide-1"></script>
 </body>
 </html>
