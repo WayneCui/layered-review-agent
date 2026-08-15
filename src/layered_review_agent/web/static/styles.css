@@ -394,6 +394,23 @@ header {
 .read-order li { margin: 6px 0; }
 .read-order .read-path { font-weight: 600; color: #1c1917; margin: 0 4px; }
 .read-order .hunk-link, .reason-list .hunk-link { margin-left: 6px; }
+.briefing { border: 1px solid #d6d3d1; border-radius: 8px; }
+.briefing-actions { padding: 8px; }
+.section-fold {
+  margin: 8px 0;
+  border: 1px solid #e7e2d6;
+  border-radius: 6px;
+  background: #fffef9;
+  padding: 4px 8px;
+}
+.section-fold > summary {
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 13px;
+  padding: 6px 0;
+  list-style: revert;
+}
+.section-fold > summary .pill { margin-left: 6px; vertical-align: middle; }
 
 .recitation-hint { padding: 0 8px 8px; }
 .recitation-input {

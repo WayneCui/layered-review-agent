@@ -13,9 +13,11 @@ from layered_review_agent.git_source.hunks import (
     parse_hunks,
 )
 from layered_review_agent.llm.client import LlmClient
-from layered_review_agent.pipeline.intent import IntentResult
+from layered_review_agent.pipeline.intent import IntentResult, select_intent_patch
 from layered_review_agent.pipeline.mech_scan import MechFindings
 from layered_review_agent.pipeline.risk import RiskResult
+
+_PACKET_PATCH_CAP = 80_000
 
 SYSTEM = (
     "You produce a Human Attention Packet for code review. "
@@ -59,9 +61,17 @@ def build_attention_packet(
     intent: IntentResult | None,
     risk: RiskResult,
     mech: MechFindings,
+    acceptance_criteria: str = "",
 ) -> dict[str, Any]:
     hunks = parse_hunks(diff.patch or "")
     allowed_hunks = {h.hunk_id for h in hunks}
+    criteria = (acceptance_criteria or "").strip()
+    if intent and (intent.raw or {}).get("criteria_used"):
+        criteria = str(intent.raw.get("criteria_used") or criteria)
+    patch_text, omitted = select_intent_patch(
+        diff.patch or "", criteria, cap=_PACKET_PATCH_CAP
+    )
+    label = "完整 Diff" if not omitted else "Diff（过长，已按规格点名文件优先截断）"
     user = (
         f"Title: {diff.title}\n"
         f"Risk: {risk.tier} route={risk.route} reasons={risk.reasons}\n"
@@ -70,11 +80,17 @@ def build_attention_packet(
         f"Files: {diff.files[:40]}\n"
         f"HUNKS (use only these hunk_id values):\n"
         f"{format_hunks_for_prompt(hunks)}\n\n"
-        f"Diff excerpt:\n{(diff.patch or '')[:6000]}"
+        f"{label}:\n{patch_text}"
     )
+    if omitted:
+        user += "\n\n未放入 Diff 的文件：" + "、".join(omitted) + "。不要写成「变更中不存在」。"
     raw = llm.complete_json(SYSTEM, user)
     gate = _merge_gate(risk)
     steps = [str(s) for s in (raw.get("critical_path") or [])]
+    judges = _merge_judges(
+        list(raw.get("human_must_judge") or []),
+        list(intent.gaps) if intent and not intent.aligned else [],
+    )
     packet = {
         "intent_alignment": intent.to_dict() if intent else None,
         "risk_tier": risk.tier,
@@ -87,7 +103,7 @@ def build_attention_packet(
             ),
             hunks,
         ),
-        "human_must_judge": list(raw.get("human_must_judge") or []),
+        "human_must_judge": judges,
         "attention_summary": str(raw.get("attention_summary") or ""),
         "failure_story": sanitize_failure_story(
             raw.get("failure_story"), diff, hunks
@@ -95,8 +111,29 @@ def build_attention_packet(
         "author_quiz": list(raw.get("author_quiz") or []),
         "merge_gate": gate,
         "merge_gate_zh": MERGE_GATE_ZH.get(gate, gate),
+        "omitted_files": list(omitted),
     }
     return packet
+
+
+_MAX_JUDGE = 5
+
+
+def _merge_judges(llm_items: list[Any], intent_gaps: list[str]) -> list[str]:
+    out: list[str] = []
+    seen: set[str] = set()
+    for raw in list(intent_gaps) + list(llm_items):
+        s = str(raw or "").strip()
+        if not s or s in seen:
+            continue
+        # Skip mechanical truncation notes from becoming the only judge items
+        if s.startswith("patch 过长已截断"):
+            continue
+        seen.add(s)
+        out.append(s)
+        if len(out) >= _MAX_JUDGE:
+            break
+    return out
 
 
 def sanitize_failure_story(

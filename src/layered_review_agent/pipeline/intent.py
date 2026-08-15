@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -22,6 +22,7 @@ class IntentResult:
     gaps: list[str]
     alignment_table: list[dict[str, Any]]
     raw: dict[str, Any]
+    omitted_files: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -30,6 +31,7 @@ class IntentResult:
             "summary": self.summary,
             "gaps": self.gaps,
             "alignment_table": self.alignment_table,
+            "omitted_files": self.omitted_files,
         }
 
 
@@ -184,4 +186,5 @@ def run_intent(
         gaps=gaps,
         alignment_table=table,
         raw=raw,
+        omitted_files=list(omitted),
     )

@@ -24,8 +24,11 @@ from layered_review_agent.pipeline.gate import run_gate
 from layered_review_agent.pipeline.intent import IntentResult, run_intent
 from layered_review_agent.pipeline.knowledge import build_author_quiz, record_decision
 from layered_review_agent.pipeline.change_map import build_change_map
+from layered_review_agent.pipeline.contracts import build_contracts
 from layered_review_agent.pipeline.mech_scan import MechFindings, run_mech_scan
 from layered_review_agent.pipeline.read_guide import build_read_guide
+from layered_review_agent.pipeline.test_gap import build_test_gaps
+from layered_review_agent.pipeline.volume_hint import build_volume_hint
 from layered_review_agent.pipeline.path_coverage import attach_path_coverage
 from layered_review_agent.pipeline.recitation import organize_recitation
 from layered_review_agent.pipeline.risk import classify_risk
@@ -301,20 +304,13 @@ class Orchestrator:
             acceptance_criteria=card.get("acceptance_criteria") or "",
         )
         self.repo.add_artifact(card["id"], "intent_report", intent.to_dict())
+        # unmet → human_must_judge later; do not Block on LLM alignment alone
+        note = "intent ok"
         if not intent.aligned:
-            self.repo.transition(
-                card["id"],
-                st.BLOCKED,
-                message="intent misaligned",
-                block_reason="intent: " + ("; ".join(intent.gaps) or intent.summary),
-            )
-            return
-        # needs_spec still proceeds but flags for human later
-        self.repo.transition(
-            card["id"],
-            st.L3_RISK,
-            message="intent ok" + (" (needs_spec)" if intent.needs_spec else ""),
-        )
+            note = "intent gaps deferred to human judge"
+        if intent.needs_spec:
+            note += " (needs_spec)"
+        self.repo.transition(card["id"], st.L3_RISK, message=note)
 
     def _step_risk(self, card: dict[str, Any]) -> None:
         diff = self._load_diff(card)
@@ -378,12 +374,25 @@ class Orchestrator:
                 gaps=list(p.get("gaps") or []),
                 alignment_table=list(p.get("alignment_table") or []),
                 raw=p,
+                omitted_files=list(p.get("omitted_files") or []),
             )
 
         mech = self._store_mech(card, diff)
         packet = build_attention_packet(
-            diff, self.llm, intent=intent, risk=risk, mech=mech
+            diff,
+            self.llm,
+            intent=intent,
+            risk=risk,
+            mech=mech,
+            acceptance_criteria=card.get("acceptance_criteria") or "",
         )
+        # Union omitted paths for briefing "请人工扫"
+        omitted = list(packet.get("omitted_files") or [])
+        if intent and intent.omitted_files:
+            for f in intent.omitted_files:
+                if f not in omitted:
+                    omitted.append(f)
+        packet["omitted_files"] = omitted
         packet = attach_path_coverage(packet, diff)
         self.repo.add_artifact(card["id"], "attention_packet", packet)
         self._store_code_view(
@@ -445,7 +454,7 @@ class Orchestrator:
         return payload
 
     def _store_mech(self, card: dict[str, Any], diff: DiffSummary) -> MechFindings:
-        """Scan + attach locate/guide. Extra failures must not block L4."""
+        """Scan + attach locate/guide/contracts/gaps/volume. Failures must not block L4."""
         mech = run_mech_scan(diff)
         payload = mech.to_dict()
         payload["locate"] = self._safe_extra(
@@ -453,6 +462,15 @@ class Orchestrator:
         )
         payload["guide"] = self._safe_extra(
             lambda: build_read_guide(diff, mech).to_dict()
+        )
+        payload["contracts"] = self._safe_extra(
+            lambda: build_contracts(diff).to_dict()
+        )
+        payload["test_gaps"] = self._safe_extra(
+            lambda: build_test_gaps(diff).to_dict()
+        )
+        payload["volume"] = self._safe_extra(
+            lambda: build_volume_hint(diff).to_dict()
         )
         self.repo.add_artifact(card["id"], "mech_findings", payload)
         return mech

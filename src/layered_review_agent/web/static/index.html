@@ -6,7 +6,7 @@
 <title>Layered Review Agent</title>
 <script src="https://unpkg.com/vue@3.5.13/dist/vue.global.prod.js"></script>
 <script src="https://unpkg.com/mermaid@11.4.1/dist/mermaid.min.js"></script>
-<link rel="stylesheet" href="/static/styles.css?v=range-1">
+<link rel="stylesheet" href="/static/styles.css?v=briefing-1">
 </head>
 <body>
 <div id="app">
@@ -159,7 +159,7 @@
               class="btn sm"
               @click="advance(card.id, 'knowledge_ok')"
               :disabled="busy"
-            >作者已复述</button>
+            >审阅者已确认</button>
             <button
               v-if="card.status === 'l5_knowledge'"
               class="btn sm outline"
@@ -226,120 +226,12 @@
         </div>
         <p v-if="detail.card.block_reason" class="error">阻断：{{ detail.card.block_reason }}</p>
 
-        <!-- Diff summary -->
-        <template v-if="latestArtifact('diff_summary')">
-          <h3>Diff 摘要 <span class="trust mech">机械</span></h3>
-          <div class="artifact">
-            <div class="stat-row">
-              <span class="stat-pill">文件 {{ artifactFields('diff_summary').file_count }}</span>
-              <span class="stat-pill add">+{{ artifactFields('diff_summary').additions }}</span>
-              <span class="stat-pill del">-{{ artifactFields('diff_summary').deletions }}</span>
-              <span class="stat-pill">有效 {{ artifactFields('diff_summary').effective_loc }}</span>
-            </div>
-            <p v-if="artifactFields('diff_summary').commit_subject" class="summary-line">
-              {{ artifactFields('diff_summary').commit_subject }}
-            </p>
-            <ul v-if="(artifactFields('diff_summary').gate?.reasons || []).length" class="reason-list">
-              <li v-for="(r, i) in artifactFields('diff_summary').gate.reasons" :key="i">{{ r }}</li>
-            </ul>
-            <details class="file-toggle">
-              <summary>变更文件（{{ (artifactFields('diff_summary').files || []).length }}）</summary>
-              <ul class="file-list">
-                <li v-for="(f, i) in artifactFields('diff_summary').files" :key="i" :title="f">
-                  <span class="file-ext">{{ extOf(f) }}</span>
-                  <span class="file-path">{{ shortenPath(f) }}</span>
-                </li>
-              </ul>
-            </details>
-            <details class="file-toggle">
-              <summary>Patch 预览（截断）</summary>
-              <div class="diff-view">
-                <div
-                  v-for="l in diffLines(artifactFields('diff_summary').patch_preview)"
-                  :key="l.i"
-                  class="diff-line"
-                  :class="l.cls"
-                >{{ l.text }}</div>
-              </div>
-            </details>
-            <details id="full-diff-details" class="file-toggle" @toggle.once="loadFullDiff(detail.card.id)">
-              <summary>完整 diff（点击加载，可能较大）</summary>
-              <p v-if="diffLoading" class="muted">加载中…</p>
-              <p v-else-if="!fullDiff" class="muted">展开后自动加载</p>
-              <template v-else>
-                <p class="muted">实际读取 {{ fullDiff.stats?.file_count }} 个文件 · {{ fullDiff.stats?.effective_loc }} 行</p>
-                <div class="diff-view diff-full">
-                  <div
-                    v-for="l in diffLines(fullDiff.patch)"
-                    :key="l.i"
-                    class="diff-line"
-                    :class="l.cls"
-                    :id="l.hunkId ? 'hunk-' + l.hunkId : undefined"
-                  ><span>{{ l.text }}</span>
-                    <button
-                      v-if="l.hunkId"
-                      type="button"
-                      class="hunk-link idea"
-                      :title="ideaTitle(l.hunkId)"
-                      :disabled="!canOpenInIdea()"
-                      @click.prevent.stop="openInIdea(l.hunkId)"
-                    >IDEA</button>
-                  </div>
-                </div>
-              </template>
-            </details>
-          </div>
-        </template>
-
-        <!-- Intent -->
-        <template v-if="latestArtifact('intent_report')">
-          <h3>意图核对 <span class="trust llm">LLM推断</span></h3>
-          <div class="artifact">
-            <div class="artifact-head">
-              <span class="pill" :class="artifactFields('intent_report').aligned ? 'ok' : 'bad'">
-                {{ artifactFields('intent_report').aligned ? '对齐' : '偏离' }}
-              </span>
-              <span v-if="artifactFields('intent_report').needs_spec" class="pill warn">缺规格</span>
-            </div>
-            <p class="summary-line">{{ artifactFields('intent_report').summary }}</p>
-            <ul v-if="(artifactFields('intent_report').gaps || []).length" class="reason-list">
-              <li v-for="(g, i) in artifactFields('intent_report').gaps" :key="i">{{ g }}</li>
-            </ul>
-            <table v-if="(artifactFields('intent_report').alignment_table || []).length" class="align-table">
-              <thead>
-                <tr><th>验收点</th><th>状态</th><th>说明</th></tr>
-              </thead>
-              <tbody>
-                <tr v-for="(row, i) in artifactFields('intent_report').alignment_table" :key="i">
-                  <td>{{ row.criterion }}</td>
-                  <td>{{ row.status_zh || ({met:'满足',unmet:'未满足',unknown:'未知'}[row.status] || row.status) }}</td>
-                  <td>{{ row.note }}</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </template>
-
-        <!-- Risk -->
-        <template v-if="latestArtifact('risk_report')">
-          <h3>风险分级 <span class="trust mech">机械</span></h3>
-          <div class="artifact">
-            <div class="artifact-head">
-              <span class="tier-big">{{ artifactFields('risk_report').tier }}</span>
-              <span class="muted">路由：{{ artifactFields('risk_report').route }}</span>
-            </div>
-            <ul v-if="(artifactFields('risk_report').reasons || []).length" class="reason-list">
-              <li v-for="(r, i) in artifactFields('risk_report').reasons" :key="i">{{ r }}</li>
-            </ul>
-          </div>
-        </template>
-
-        <!-- Mech -->
-        <template v-if="latestArtifact('mech_findings')">
-          <h3>机械扫描 <span class="trust mech">机械</span></h3>
-          <div class="artifact">
+        <!-- ===== Briefing header (always open) ===== -->
+        <template v-if="hasBriefing()">
+          <h3>审阅简报 <span class="trust mech">机械</span>/<span class="trust human">须人工判断</span></h3>
+          <div class="artifact briefing">
             <div v-if="readGuide() && (readGuide().read_order || []).length">
-              <div class="artifact-kind sub">阅读顺序</div>
+              <div class="artifact-kind sub">怎么读</div>
               <ol class="read-order">
                 <li v-for="(row, i) in readGuide().read_order" :key="'ro'+i">
                   <span class="chip">{{ row.role_zh || row.role }}</span>
@@ -373,77 +265,31 @@
                 </li>
               </ul>
             </div>
-            <p v-if="readGuide() && (readGuide().notes || []).length" class="muted">
-              {{ (readGuide().notes || []).join(' ') }}
-            </p>
-            <div v-if="changeMap() && !changeMap().skipped && changeMap().mermaid">
-              <div class="artifact-kind sub">变更定位图</div>
-              <div class="mermaid-wrap" :key="detail.card.id + '-locate'">
-                <pre class="mermaid">{{ changeMap().mermaid }}</pre>
-              </div>
-              <p v-if="(changeMap().notes || []).length" class="muted">
-                {{ (changeMap().notes || []).join(' ') }}
-              </p>
-            </div>
-            <p v-else-if="changeMap() && changeMap().skipped" class="muted">
-              未生成定位图{{ changeMap().reason ? '：' + changeMap().reason : '' }}
-            </p>
-            <div v-if="(artifactFields('mech_findings').unresolved_calls || []).length">
-              <div class="artifact-kind sub">未解析调用</div>
+            <div v-if="contractItems().length">
+              <div class="artifact-kind sub">数据契约 <span class="trust mech">机械</span></div>
               <ul class="reason-list">
-                <li v-for="(u, i) in artifactFields('mech_findings').unresolved_calls" :key="'u'+i">
-                  {{ u.symbol }}
+                <li v-for="(c, i) in contractItems()" :key="'ct'+i">
+                  <span class="chip">{{ c.kind_zh || c.kind }}</span>
+                  {{ c.path }}
+                  <span class="muted">{{ c.excerpt }}</span>
+                  <button
+                    v-if="c.hunk_id"
+                    type="button"
+                    class="hunk-link"
+                    @click.prevent.stop="jumpToHunk(c.hunk_id)"
+                  >跳到 {{ c.hunk_id }}</button>
                 </li>
               </ul>
             </div>
-            <div v-if="(artifactFields('mech_findings').unresolved_imports || []).length">
-              <div class="artifact-kind sub">未解析 import</div>
+            <div v-if="testGapMisses().length">
+              <div class="artifact-kind sub">测试缺口 <span class="trust mech">机械</span></div>
               <ul class="reason-list">
-                <li v-for="(u, i) in artifactFields('mech_findings').unresolved_imports" :key="'i'+i">
-                  {{ u.module }}
+                <li v-for="(g, i) in testGapMisses()" :key="'tg'+i">
+                  <span class="pill bad">{{ g.status_zh || g.status }}</span>
+                  {{ g.symbol }}
                 </li>
               </ul>
             </div>
-            <div v-if="(artifactFields('mech_findings').blast_radius || []).length">
-              <div class="artifact-kind sub">爆炸半径</div>
-              <ul class="reason-list">
-                <li v-for="(b, i) in artifactFields('mech_findings').blast_radius" :key="'b'+i">
-                  {{ b.symbol }}（约 {{ b.callers }} 处引用
-                  <span v-if="(b.sample_files || []).length">：{{ (b.sample_files || []).slice(0,3).join(', ') }}</span>）
-                </li>
-              </ul>
-            </div>
-            <div v-if="similarHelpers().length">
-              <div class="artifact-kind sub">疑似重复实现同类能力</div>
-              <ul class="reason-list">
-                <li v-for="(d, i) in similarHelpers()" :key="'s'+i">
-                  {{ d.symbol }}（已见于 {{ d.existing_files }} 个文件<span v-if="d.variant">，近名 {{ d.variant }}</span>）
-                </li>
-              </ul>
-            </div>
-            <div v-if="(artifactFields('mech_findings').suspicious_calls || []).length">
-              <div class="artifact-kind sub">可疑调用</div>
-              <div class="chips">
-                <span v-for="(c, i) in artifactFields('mech_findings').suspicious_calls" :key="i" class="chip">{{ c }}</span>
-              </div>
-            </div>
-            <p v-if="mechEmpty()" class="muted">
-              未发现未解析调用、爆炸半径或同类实现。
-            </p>
-          </div>
-        </template>
-
-        <!-- Attention packet -->
-        <template v-if="latestArtifact('attention_packet')">
-          <h3>Attention Packet <span class="trust llm">LLM推断</span></h3>
-          <div class="artifact">
-            <div class="artifact-head">
-              <span v-if="artifactFields('attention_packet').risk_tier" class="tier-big">
-                {{ artifactFields('attention_packet').risk_tier }}
-              </span>
-              <span class="muted">{{ artifactFields('attention_packet').merge_gate_zh || artifactFields('attention_packet').merge_gate }}</span>
-            </div>
-            <p class="summary-line">{{ artifactFields('attention_packet').attention_summary }}</p>
             <p
               v-if="artifactFields('attention_packet').failure_story"
               class="failure-story"
@@ -472,63 +318,10 @@
                 <span v-else>{{ part.text }}</span>
               </template>
             </p>
-
-            <div v-if="(artifactFields('attention_packet').critical_path || []).length">
-              <div class="artifact-kind sub">关键路径 <span class="trust llm">LLM推断</span></div>
+            <div v-if="judgeItems().length">
+              <div class="artifact-kind sub">须人工判断 <span class="trust human">须人工判断</span></div>
               <ol class="check-list">
-                <li v-for="(s, i) in artifactFields('attention_packet').critical_path" :key="i">
-                  <label>
-                    <input type="checkbox" :checked="(checklist.critical_path || [])[i] || false" @change="toggleCheck('critical_path', i)">
-                    <span class="check-body">
-                      <span :class="{ done: (checklist.critical_path || [])[i] }">{{ s }}</span>
-                      <button
-                        type="button"
-                        class="hunk-link"
-                        title="跳到这段 diff"
-                        @click.prevent.stop="jumpToHunk(pathAnchor(i))"
-                      >跳到 {{ pathAnchor(i) }}</button>
-                      <button
-                        type="button"
-                        class="hunk-link idea"
-                        :title="ideaTitle(pathAnchor(i))"
-                        :disabled="!canOpenInIdea()"
-                        @click.prevent.stop="openInIdea(pathAnchor(i))"
-                      >IDEA</button>
-                    </span>
-                  </label>
-                </li>
-              </ol>
-            </div>
-
-            <div v-if="(artifactFields('attention_packet').path_coverage || []).length">
-              <div class="artifact-kind sub">测试覆盖 <span class="trust mech">机械</span></div>
-              <ul class="reason-list">
-                <li v-for="(c, i) in artifactFields('attention_packet').path_coverage" :key="'pc'+i">
-                  <span class="pill" :class="coverageClass(c.status)">{{ c.status_zh || c.status }}</span>
-                  {{ c.symbol || c.step }}
-                  <span v-if="(c.tests || []).length" class="muted"> · {{ c.tests.slice(0,3).join(', ') }}</span>
-                  <button
-                    v-if="c.hunk_id"
-                    type="button"
-                    class="hunk-link"
-                    title="跳到这段 diff"
-                    @click.prevent.stop="jumpToHunk(c.hunk_id)"
-                  >跳到 {{ c.hunk_id }}</button>
-                  <button
-                    type="button"
-                    class="hunk-link idea"
-                    :title="ideaTitle(c.hunk_id)"
-                    :disabled="!canOpenInIdea()"
-                    @click.prevent.stop="openInIdea(c.hunk_id)"
-                  >IDEA</button>
-                </li>
-              </ul>
-            </div>
-
-            <div v-if="(artifactFields('attention_packet').human_must_judge || []).length">
-              <div class="artifact-kind sub">需人工判断 <span class="trust human">须人工判断</span></div>
-              <ol class="check-list">
-                <li v-for="(h, i) in artifactFields('attention_packet').human_must_judge" :key="i">
+                <li v-for="(h, i) in judgeItems()" :key="'jm'+i">
                   <label>
                     <input type="checkbox" :checked="(checklist.human_must_judge || [])[i] || false" @change="toggleCheck('human_must_judge', i)">
                     <span :class="{ done: (checklist.human_must_judge || [])[i] }">{{ h }}</span>
@@ -536,102 +329,371 @@
                 </li>
               </ol>
             </div>
-
-            <details v-if="hasMore('attention_packet', ['attention_summary','failure_story','risk_tier','merge_gate','merge_gate_zh','critical_path','critical_path_anchors','path_coverage','trust','human_must_judge','author_quiz'])" class="file-toggle">
-              <summary>原始 JSON</summary>
-              <pre class="mono small">{{ pretty(artifactOther('attention_packet', ['attention_summary','failure_story','risk_tier','merge_gate','merge_gate_zh','critical_path','critical_path_anchors','path_coverage','trust','human_must_judge','author_quiz'])) }}</pre>
-            </details>
-          </div>
-        </template>
-
-        <!-- Code view (diff-scoped sequence) -->
-        <template v-if="latestArtifact('code_sequence')">
-          <h3>关键路径图 <span class="trust llm">LLM推断</span></h3>
-          <div class="artifact">
-            <p v-if="artifactFields('code_sequence').skipped" class="muted">
-              未生成：{{ codeViewSkipReason(artifactFields('code_sequence').reason) }}
-              <span v-if="artifactFields('code_sequence').error"> · {{ artifactFields('code_sequence').error }}</span>
-              <button
-                v-if="canRetryCodeView()"
-                type="button"
-                class="btn sm"
-                @click="retryCodeView"
-                :disabled="busy"
-              >重新生成</button>
-            </p>
-            <template v-else>
-              <p v-if="artifactFields('code_sequence').title" class="summary-line">
-                {{ artifactFields('code_sequence').title }}
-              </p>
-              <p v-if="artifactFields('code_sequence').notes" class="muted">
-                {{ artifactFields('code_sequence').notes }}
-              </p>
-              <img
-                v-if="artifactFields('code_sequence').sequence_png"
-                class="code-view-img"
-                :src="`/api/cards/${detail.card.id}/code-view/sequence`"
-                alt="关键路径时序图"
-              >
-              <div
-                v-else-if="artifactFields('code_sequence').mermaid"
-                class="mermaid-wrap"
-                :key="detail.card.id + '-seq'"
-              >
-                <pre class="mermaid">{{ artifactFields('code_sequence').mermaid }}</pre>
-              </div>
-              <p class="muted recitation-hint">点步骤右侧「跳到 Hn」，会打开完整 diff 并定位到对应片段。</p>
-              <ol
-                v-if="(artifactFields('code_sequence').messages || []).length"
-                class="msg-list"
-              >
-                <li
-                  v-for="(m, i) in artifactFields('code_sequence').messages"
-                  :key="i"
-                  class="msg-row"
-                  @click="jumpToHunk(hunkIdFromMessage(m, i))"
-                >
-                  <span class="muted">{{ m.from }} → {{ m.to }}</span>
-                  {{ m.label }}
-                  <button
-                    type="button"
-                    class="hunk-link"
-                    title="跳到这段 diff"
-                    @click.prevent.stop="jumpToHunk(hunkIdFromMessage(m, i))"
-                  >跳到 {{ hunkIdFromMessage(m, i) }}</button>
-                  <button
-                    type="button"
-                    class="hunk-link idea"
-                    :title="ideaTitle(hunkIdFromMessage(m, i))"
-                    :disabled="!canOpenInIdea()"
-                    @click.prevent.stop="openInIdea(hunkIdFromMessage(m, i))"
-                  >IDEA</button>
+            <div v-if="omittedFiles().length">
+              <div class="artifact-kind sub">请人工扫这些文件</div>
+              <ul class="reason-list">
+                <li v-for="(f, i) in omittedFiles()" :key="'om'+i">{{ f }}</li>
+              </ul>
+            </div>
+            <div v-if="volumeHint() && volumeHint().needed && (volumeHint().groups || []).length">
+              <div class="artifact-kind sub">体量提示</div>
+              <ul class="reason-list">
+                <li v-for="(g, i) in volumeHint().groups" :key="'vh'+i">
+                  <strong>{{ g.theme_zh || g.theme }}</strong>
+                  （{{ g.file_count }} 文件）
+                  <span class="muted">{{ g.hint }}</span>
                 </li>
-              </ol>
-              <p
-                v-if="artifactFields('code_sequence').render_error && artifactFields('code_sequence').render_error !== 'plantuml not installed'"
-                class="muted"
-              >
-                PlantUML 未渲染（{{ artifactFields('code_sequence').render_error }}），已用浏览器内时序图。
+              </ul>
+              <p v-if="(volumeHint().notes || []).length" class="muted">
+                {{ (volumeHint().notes || []).join(' ') }}
               </p>
-              <img
-                v-if="artifactFields('code_sequence').collab_png"
-                class="code-view-img"
-                :src="`/api/cards/${detail.card.id}/code-view/collab`"
-                alt="模块协作图"
-              >
-              <details v-if="artifactFields('code_sequence').puml" class="file-toggle">
-                <summary>PlantUML 源码</summary>
-                <pre class="mono small">{{ artifactFields('code_sequence').puml }}</pre>
-              </details>
-              <details v-if="artifactFields('code_sequence').collab_puml" class="file-toggle">
-                <summary>协作图 PlantUML</summary>
-                <pre class="mono small">{{ artifactFields('code_sequence').collab_puml }}</pre>
-              </details>
-            </template>
+            </div>
+            <div class="briefing-actions">
+              <button type="button" class="btn sm" @click="openFullDiff">打开完整 diff</button>
+            </div>
+            <div v-if="changeMap() && !changeMap().skipped && changeMap().mermaid">
+              <div class="artifact-kind sub">变更定位图</div>
+              <div class="mermaid-wrap" :key="detail.card.id + '-locate'">
+                <pre class="mermaid">{{ changeMap().mermaid }}</pre>
+              </div>
+              <p v-if="(changeMap().notes || []).length" class="muted">
+                {{ (changeMap().notes || []).join(' ') }}
+              </p>
+            </div>
           </div>
         </template>
 
-        <!-- Author quiz artifact -->
+        <!-- Diff summary (collapsed) -->
+        <template v-if="latestArtifact('diff_summary')">
+          <details class="file-toggle section-fold">
+            <summary>Diff 摘要 <span class="trust mech">机械</span>
+              · 文件 {{ artifactFields('diff_summary').file_count }}
+              · 有效 {{ artifactFields('diff_summary').effective_loc }}
+            </summary>
+            <div class="artifact">
+              <div class="stat-row">
+                <span class="stat-pill">文件 {{ artifactFields('diff_summary').file_count }}</span>
+                <span class="stat-pill add">+{{ artifactFields('diff_summary').additions }}</span>
+                <span class="stat-pill del">-{{ artifactFields('diff_summary').deletions }}</span>
+                <span class="stat-pill">有效 {{ artifactFields('diff_summary').effective_loc }}</span>
+              </div>
+              <p v-if="artifactFields('diff_summary').commit_subject" class="summary-line">
+                {{ artifactFields('diff_summary').commit_subject }}
+              </p>
+              <ul v-if="(artifactFields('diff_summary').gate?.reasons || []).length" class="reason-list">
+                <li v-for="(r, i) in artifactFields('diff_summary').gate.reasons" :key="i">{{ r }}</li>
+              </ul>
+              <details class="file-toggle">
+                <summary>变更文件（{{ (artifactFields('diff_summary').files || []).length }}）</summary>
+                <ul class="file-list">
+                  <li v-for="(f, i) in artifactFields('diff_summary').files" :key="i" :title="f">
+                    <span class="file-ext">{{ extOf(f) }}</span>
+                    <span class="file-path">{{ shortenPath(f) }}</span>
+                  </li>
+                </ul>
+              </details>
+              <details class="file-toggle">
+                <summary>Patch 预览（截断）</summary>
+                <div class="diff-view">
+                  <div
+                    v-for="l in diffLines(artifactFields('diff_summary').patch_preview)"
+                    :key="l.i"
+                    class="diff-line"
+                    :class="l.cls"
+                  >{{ l.text }}</div>
+                </div>
+              </details>
+              <details id="full-diff-details" class="file-toggle" @toggle.once="loadFullDiff(detail.card.id)">
+                <summary>完整 diff（点击加载，可能较大）</summary>
+                <p v-if="diffLoading" class="muted">加载中…</p>
+                <p v-else-if="!fullDiff" class="muted">展开后自动加载</p>
+                <template v-else>
+                  <p class="muted">实际读取 {{ fullDiff.stats?.file_count }} 个文件 · {{ fullDiff.stats?.effective_loc }} 行</p>
+                  <div class="diff-view diff-full">
+                    <div
+                      v-for="l in diffLines(fullDiff.patch)"
+                      :key="l.i"
+                      class="diff-line"
+                      :class="l.cls"
+                      :id="l.hunkId ? 'hunk-' + l.hunkId : undefined"
+                    ><span>{{ l.text }}</span>
+                      <button
+                        v-if="l.hunkId"
+                        type="button"
+                        class="hunk-link idea"
+                        :title="ideaTitle(l.hunkId)"
+                        :disabled="!canOpenInIdea()"
+                        @click.prevent.stop="openInIdea(l.hunkId)"
+                      >IDEA</button>
+                    </div>
+                  </div>
+                </template>
+              </details>
+            </div>
+          </details>
+        </template>
+
+        <!-- Intent (collapsed) -->
+        <template v-if="latestArtifact('intent_report')">
+          <details class="file-toggle section-fold">
+            <summary>意图核对 <span class="trust llm">LLM推断</span>
+              <span class="pill" :class="artifactFields('intent_report').aligned ? 'ok' : 'warn'">
+                {{ artifactFields('intent_report').aligned ? '对齐' : '未对齐 / 待人判' }}
+              </span>
+              <span v-if="artifactFields('intent_report').needs_spec" class="pill warn">缺规格</span>
+            </summary>
+            <div class="artifact">
+              <p class="summary-line">{{ artifactFields('intent_report').summary }}</p>
+              <ul v-if="(artifactFields('intent_report').gaps || []).length" class="reason-list">
+                <li v-for="(g, i) in artifactFields('intent_report').gaps" :key="i">{{ g }}</li>
+              </ul>
+              <table v-if="(artifactFields('intent_report').alignment_table || []).length" class="align-table">
+                <thead>
+                  <tr><th>验收点</th><th>状态</th><th>说明</th></tr>
+                </thead>
+                <tbody>
+                  <tr v-for="(row, i) in artifactFields('intent_report').alignment_table" :key="i">
+                    <td>{{ row.criterion }}</td>
+                    <td>{{ row.status_zh || ({met:'满足',unmet:'未满足',unknown:'未知'}[row.status] || row.status) }}</td>
+                    <td>{{ row.note }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </details>
+        </template>
+
+        <!-- Risk (collapsed) -->
+        <template v-if="latestArtifact('risk_report')">
+          <details class="file-toggle section-fold">
+            <summary>风险分级 <span class="trust mech">机械</span>
+              · {{ artifactFields('risk_report').tier }}
+              · {{ artifactFields('risk_report').route }}
+            </summary>
+            <div class="artifact">
+              <ul v-if="(artifactFields('risk_report').reasons || []).length" class="reason-list">
+                <li v-for="(r, i) in artifactFields('risk_report').reasons" :key="i">{{ r }}</li>
+              </ul>
+            </div>
+          </details>
+        </template>
+
+        <!-- Mech extras (collapsed; guide/map live in briefing) -->
+        <template v-if="latestArtifact('mech_findings')">
+          <details class="file-toggle section-fold">
+            <summary>机械扫描详情 <span class="trust mech">机械</span></summary>
+            <div class="artifact">
+              <div v-if="(artifactFields('mech_findings').unresolved_calls || []).length">
+                <div class="artifact-kind sub">未解析调用</div>
+                <ul class="reason-list">
+                  <li v-for="(u, i) in artifactFields('mech_findings').unresolved_calls" :key="'u'+i">
+                    {{ u.symbol }}
+                  </li>
+                </ul>
+              </div>
+              <div v-if="(artifactFields('mech_findings').unresolved_imports || []).length">
+                <div class="artifact-kind sub">未解析 import</div>
+                <ul class="reason-list">
+                  <li v-for="(u, i) in artifactFields('mech_findings').unresolved_imports" :key="'i'+i">
+                    {{ u.module }}
+                  </li>
+                </ul>
+              </div>
+              <div v-if="(artifactFields('mech_findings').blast_radius || []).length">
+                <div class="artifact-kind sub">爆炸半径</div>
+                <ul class="reason-list">
+                  <li v-for="(b, i) in artifactFields('mech_findings').blast_radius" :key="'b'+i">
+                    {{ b.symbol }}（约 {{ b.callers }} 处引用
+                    <span v-if="(b.sample_files || []).length">：{{ (b.sample_files || []).slice(0,3).join(', ') }}</span>）
+                  </li>
+                </ul>
+              </div>
+              <div v-if="similarHelpers().length">
+                <div class="artifact-kind sub">疑似重复实现同类能力</div>
+                <ul class="reason-list">
+                  <li v-for="(d, i) in similarHelpers()" :key="'s'+i">
+                    {{ d.symbol }}（已见于 {{ d.existing_files }} 个文件<span v-if="d.variant">，近名 {{ d.variant }}</span>）
+                  </li>
+                </ul>
+              </div>
+              <div v-if="(artifactFields('mech_findings').suspicious_calls || []).length">
+                <div class="artifact-kind sub">可疑调用</div>
+                <div class="chips">
+                  <span v-for="(c, i) in artifactFields('mech_findings').suspicious_calls" :key="i" class="chip">{{ c }}</span>
+                </div>
+              </div>
+              <div v-if="(testGapsAll() || []).length">
+                <div class="artifact-kind sub">测试缺口（全部）</div>
+                <ul class="reason-list">
+                  <li v-for="(g, i) in testGapsAll()" :key="'tga'+i">
+                    <span class="pill" :class="g.status === 'miss' ? 'bad' : 'ok'">{{ g.status_zh || g.status }}</span>
+                    {{ g.symbol }}
+                    <span v-if="(g.sample_tests || []).length" class="muted"> · {{ g.sample_tests.slice(0,3).join(', ') }}</span>
+                  </li>
+                </ul>
+              </div>
+              <p v-if="mechEmpty()" class="muted">
+                未发现未解析调用、爆炸半径或同类实现。
+              </p>
+            </div>
+          </details>
+        </template>
+
+        <!-- Attention packet details (collapsed; failure/judge in briefing) -->
+        <template v-if="latestArtifact('attention_packet')">
+          <details class="file-toggle section-fold">
+            <summary>Attention Packet <span class="trust llm">LLM推断</span>
+              <span class="muted">{{ artifactFields('attention_packet').merge_gate_zh || artifactFields('attention_packet').merge_gate }}</span>
+            </summary>
+            <div class="artifact">
+              <div class="artifact-head">
+                <span v-if="artifactFields('attention_packet').risk_tier" class="tier-big">
+                  {{ artifactFields('attention_packet').risk_tier }}
+                </span>
+              </div>
+              <p class="summary-line">{{ artifactFields('attention_packet').attention_summary }}</p>
+              <div v-if="(artifactFields('attention_packet').critical_path || []).length">
+                <div class="artifact-kind sub">关键路径 <span class="trust llm">LLM推断</span></div>
+                <ol class="check-list">
+                  <li v-for="(s, i) in artifactFields('attention_packet').critical_path" :key="i">
+                    <label>
+                      <input type="checkbox" :checked="(checklist.critical_path || [])[i] || false" @change="toggleCheck('critical_path', i)">
+                      <span class="check-body">
+                        <span :class="{ done: (checklist.critical_path || [])[i] }">{{ s }}</span>
+                        <button
+                          type="button"
+                          class="hunk-link"
+                          title="跳到这段 diff"
+                          @click.prevent.stop="jumpToHunk(pathAnchor(i))"
+                        >跳到 {{ pathAnchor(i) }}</button>
+                        <button
+                          type="button"
+                          class="hunk-link idea"
+                          :title="ideaTitle(pathAnchor(i))"
+                          :disabled="!canOpenInIdea()"
+                          @click.prevent.stop="openInIdea(pathAnchor(i))"
+                        >IDEA</button>
+                      </span>
+                    </label>
+                  </li>
+                </ol>
+              </div>
+              <div v-if="(artifactFields('attention_packet').path_coverage || []).length">
+                <div class="artifact-kind sub">路径覆盖（Packet） <span class="trust mech">机械</span></div>
+                <ul class="reason-list">
+                  <li v-for="(c, i) in artifactFields('attention_packet').path_coverage" :key="'pc'+i">
+                    <span class="pill" :class="coverageClass(c.status)">{{ c.status_zh || c.status }}</span>
+                    {{ c.symbol || c.step }}
+                    <span v-if="(c.tests || []).length" class="muted"> · {{ c.tests.slice(0,3).join(', ') }}</span>
+                    <button
+                      v-if="c.hunk_id"
+                      type="button"
+                      class="hunk-link"
+                      @click.prevent.stop="jumpToHunk(c.hunk_id)"
+                    >跳到 {{ c.hunk_id }}</button>
+                  </li>
+                </ul>
+              </div>
+              <details v-if="hasMore('attention_packet', ['attention_summary','failure_story','risk_tier','merge_gate','merge_gate_zh','critical_path','critical_path_anchors','path_coverage','trust','human_must_judge','author_quiz','omitted_files'])" class="file-toggle">
+                <summary>原始 JSON</summary>
+                <pre class="mono small">{{ pretty(artifactOther('attention_packet', ['attention_summary','failure_story','risk_tier','merge_gate','merge_gate_zh','critical_path','critical_path_anchors','path_coverage','trust','human_must_judge','author_quiz','omitted_files'])) }}</pre>
+              </details>
+            </div>
+          </details>
+        </template>
+
+        <!-- Code view (collapsed) -->
+        <template v-if="latestArtifact('code_sequence')">
+          <details class="file-toggle section-fold" @toggle="onCodeViewToggle">
+            <summary>关键路径图 <span class="trust llm">LLM推断</span>
+              <span v-if="artifactFields('code_sequence').skipped" class="muted">（未生成）</span>
+            </summary>
+            <div class="artifact">
+              <p v-if="artifactFields('code_sequence').skipped" class="muted">
+                未生成：{{ codeViewSkipReason(artifactFields('code_sequence').reason) }}
+                <span v-if="artifactFields('code_sequence').error"> · {{ artifactFields('code_sequence').error }}</span>
+                <button
+                  v-if="canRetryCodeView()"
+                  type="button"
+                  class="btn sm"
+                  @click="retryCodeView"
+                  :disabled="busy"
+                >重新生成</button>
+              </p>
+              <template v-else>
+                <p v-if="artifactFields('code_sequence').title" class="summary-line">
+                  {{ artifactFields('code_sequence').title }}
+                </p>
+                <p v-if="artifactFields('code_sequence').notes" class="muted">
+                  {{ artifactFields('code_sequence').notes }}
+                </p>
+                <img
+                  v-if="artifactFields('code_sequence').sequence_png"
+                  class="code-view-img"
+                  :src="`/api/cards/${detail.card.id}/code-view/sequence`"
+                  alt="关键路径时序图"
+                >
+                <div
+                  v-else-if="artifactFields('code_sequence').mermaid"
+                  class="mermaid-wrap"
+                  :key="detail.card.id + '-seq'"
+                >
+                  <pre class="mermaid">{{ artifactFields('code_sequence').mermaid }}</pre>
+                </div>
+                <p class="muted recitation-hint">点步骤右侧「跳到 Hn」，会打开完整 diff 并定位到对应片段。</p>
+                <ol
+                  v-if="(artifactFields('code_sequence').messages || []).length"
+                  class="msg-list"
+                >
+                  <li
+                    v-for="(m, i) in artifactFields('code_sequence').messages"
+                    :key="i"
+                    class="msg-row"
+                    @click="jumpToHunk(hunkIdFromMessage(m, i))"
+                  >
+                    <span class="muted">{{ m.from }} → {{ m.to }}</span>
+                    {{ m.label }}
+                    <button
+                      type="button"
+                      class="hunk-link"
+                      title="跳到这段 diff"
+                      @click.prevent.stop="jumpToHunk(hunkIdFromMessage(m, i))"
+                    >跳到 {{ hunkIdFromMessage(m, i) }}</button>
+                    <button
+                      type="button"
+                      class="hunk-link idea"
+                      :title="ideaTitle(hunkIdFromMessage(m, i))"
+                      :disabled="!canOpenInIdea()"
+                      @click.prevent.stop="openInIdea(hunkIdFromMessage(m, i))"
+                    >IDEA</button>
+                  </li>
+                </ol>
+                <p
+                  v-if="artifactFields('code_sequence').render_error && artifactFields('code_sequence').render_error !== 'plantuml not installed'"
+                  class="muted"
+                >
+                  PlantUML 未渲染（{{ artifactFields('code_sequence').render_error }}），已用浏览器内时序图。
+                </p>
+                <img
+                  v-if="artifactFields('code_sequence').collab_png"
+                  class="code-view-img"
+                  :src="`/api/cards/${detail.card.id}/code-view/collab`"
+                  alt="模块协作图"
+                >
+                <details v-if="artifactFields('code_sequence').puml" class="file-toggle">
+                  <summary>PlantUML 源码</summary>
+                  <pre class="mono small">{{ artifactFields('code_sequence').puml }}</pre>
+                </details>
+                <details v-if="artifactFields('code_sequence').collab_puml" class="file-toggle">
+                  <summary>协作图 PlantUML</summary>
+                  <pre class="mono small">{{ artifactFields('code_sequence').collab_puml }}</pre>
+                </details>
+              </template>
+            </div>
+          </details>
+        </template>
+
+        <!-- Author quiz / L5 -->
         <template v-if="latestArtifact('author_quiz')">
           <h3>L5 知识确认 <span class="trust human">须人工判断</span></h3>
           <div class="artifact">
@@ -644,44 +706,47 @@
                 </label>
               </li>
             </ol>
-            <p class="muted recitation-hint">
-              点下方文本框，用系统输入法的语音输入把口述打进去，再点「整理要点」。
-              整理只用口述原文，不会根据 diff 代答。
-            </p>
-            <textarea
-              class="recitation-input"
-              v-model="recitationTranscript"
-              rows="6"
-              placeholder="点此后用输入法语音输入…"
-              :disabled="detail.card.status !== 'l5_knowledge'"
-            ></textarea>
-            <div class="recitation-actions">
-              <button
-                class="btn sm"
-                v-if="detail.card.status === 'l5_knowledge'"
-                @click="organizeRecitation"
-                :disabled="busy || !recitationTranscript.trim()"
-              >整理要点</button>
-              <span class="muted" v-else>卡片进入 L5 Knowledge 后可整理口述。</span>
-            </div>
-            <template v-if="latestArtifact('recitation_notes')">
-              <p v-if="artifactFields('recitation_notes').error" class="muted">
-                整理时出错（{{ artifactFields('recitation_notes').error }}），口述原文已保留。
+            <details class="file-toggle">
+              <summary>口述整理（可选）</summary>
+              <p class="muted recitation-hint">
+                点下方文本框，用系统输入法的语音输入把口述打进去，再点「整理要点」。
+                整理只用口述原文，不会根据 diff 代答。
               </p>
-              <p v-if="artifactFields('recitation_notes').summary" class="summary-line">
-                {{ artifactFields('recitation_notes').summary }}
-              </p>
-              <ul class="reason-list recitation-answers">
-                <li v-for="(a, i) in (artifactFields('recitation_notes').answers || [])" :key="i">
-                  <span class="pill" :class="recitationStatusClass(a.status)">{{ a.status_zh || a.status }}</span>
-                  {{ a.question }}
-                  <ul v-if="(a.points || []).length">
-                    <li v-for="(p, j) in a.points" :key="j">{{ p }}</li>
-                  </ul>
-                  <span v-if="a.gap" class="gap">缺口：{{ a.gap }}</span>
-                </li>
-              </ul>
-            </template>
+              <textarea
+                class="recitation-input"
+                v-model="recitationTranscript"
+                rows="6"
+                placeholder="点此后用输入法语音输入…"
+                :disabled="detail.card.status !== 'l5_knowledge'"
+              ></textarea>
+              <div class="recitation-actions">
+                <button
+                  class="btn sm"
+                  v-if="detail.card.status === 'l5_knowledge'"
+                  @click="organizeRecitation"
+                  :disabled="busy || !recitationTranscript.trim()"
+                >整理要点</button>
+                <span class="muted" v-else>卡片进入 L5 Knowledge 后可整理口述。</span>
+              </div>
+              <template v-if="latestArtifact('recitation_notes')">
+                <p v-if="artifactFields('recitation_notes').error" class="muted">
+                  整理时出错（{{ artifactFields('recitation_notes').error }}），口述原文已保留。
+                </p>
+                <p v-if="artifactFields('recitation_notes').summary" class="summary-line">
+                  {{ artifactFields('recitation_notes').summary }}
+                </p>
+                <ul class="reason-list recitation-answers">
+                  <li v-for="(a, i) in (artifactFields('recitation_notes').answers || [])" :key="i">
+                    <span class="pill" :class="recitationStatusClass(a.status)">{{ a.status_zh || a.status }}</span>
+                    {{ a.question }}
+                    <ul v-if="(a.points || []).length">
+                      <li v-for="(p, j) in a.points" :key="j">{{ p }}</li>
+                    </ul>
+                    <span v-if="a.gap" class="gap">缺口：{{ a.gap }}</span>
+                  </li>
+                </ul>
+              </template>
+            </details>
           </div>
         </template>
 
@@ -704,6 +769,6 @@
     </div>
   </aside>
 </div>
-<script src="/static/app.js?v=range-1"></script>
+<script src="/static/app.js?v=briefing-1"></script>
 </body>
 </html>

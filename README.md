@@ -49,7 +49,7 @@ uv run layered-review-agent serve
 2. 选择 `dirty`（工作区）或 `branch`（base…head）  
 3. **导入** → 卡片出现在 Inbox  
 4. 点 **Run** 自动推进到下一人工闸门或 Done/Blocked  
-5. Waiting Human：点 **完成精读**；L5：用输入法语音把口述打进文本框 → **整理要点** → **作者已复述** / **讲不清**
+5. Waiting Human：点 **完成精读**；L5：审阅者确认问题清单 → **审阅者已确认** / **讲不清**（口述整理可选）
 
 ## 测试
 

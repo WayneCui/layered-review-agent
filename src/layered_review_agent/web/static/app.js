@@ -709,22 +709,81 @@ createApp({
       return artifactFields("mech_findings").guide || null;
     }
 
+    function contractItems() {
+      const c = artifactFields("mech_findings").contracts || {};
+      if (c.skipped) return [];
+      return c.items || [];
+    }
+
+    function testGapsAll() {
+      const t = artifactFields("mech_findings").test_gaps || {};
+      if (t.skipped) return [];
+      return t.items || [];
+    }
+
+    function testGapMisses() {
+      return testGapsAll().filter((g) => g && g.status === "miss");
+    }
+
+    function volumeHint() {
+      return artifactFields("mech_findings").volume || null;
+    }
+
+    function judgeItems() {
+      const rows = artifactFields("attention_packet").human_must_judge || [];
+      return rows.slice(0, 5);
+    }
+
+    function omittedFiles() {
+      const fromPacket = artifactFields("attention_packet").omitted_files || [];
+      const fromIntent = artifactFields("intent_report").omitted_files || [];
+      const out = [];
+      const seen = new Set();
+      for (const f of [...fromPacket, ...fromIntent]) {
+        const s = String(f || "").trim();
+        if (!s || seen.has(s)) continue;
+        seen.add(s);
+        out.push(s);
+      }
+      return out;
+    }
+
+    function hasBriefing() {
+      return Boolean(
+        latestArtifact("mech_findings") ||
+          latestArtifact("attention_packet") ||
+          latestArtifact("intent_report")
+      );
+    }
+
+    async function openFullDiff() {
+      if (!detail.value) return;
+      const box = document.getElementById("full-diff-details");
+      if (box && !box.open) box.open = true;
+      // also open the parent Diff summary details if collapsed
+      const fold = box && box.closest("details.section-fold");
+      if (fold && !fold.open) fold.open = true;
+      await loadFullDiff(detail.value.card.id);
+      await nextTick();
+      box && box.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    }
+
+    async function onCodeViewToggle(ev) {
+      if (ev && ev.target && ev.target.open) {
+        await nextTick();
+        await renderMermaid();
+      }
+    }
+
     function mechEmpty() {
       const f = artifactFields("mech_findings");
-      const locate = f.locate || {};
-      const guide = f.guide || {};
-      const hasMap = Boolean(!locate.skipped && locate.mermaid);
-      const hasGuide = Boolean(
-        (guide.read_order || []).length || (guide.entries || []).length
-      );
       return (
         !(f.unresolved_calls || []).length &&
         !(f.unresolved_imports || []).length &&
         !(f.blast_radius || []).length &&
         !similarHelpers().length &&
         !(f.suspicious_calls || []).length &&
-        !hasMap &&
-        !hasGuide
+        !testGapsAll().length
       );
     }
 
@@ -821,6 +880,15 @@ createApp({
       similarHelpers,
       changeMap,
       readGuide,
+      contractItems,
+      testGapsAll,
+      testGapMisses,
+      volumeHint,
+      judgeItems,
+      omittedFiles,
+      hasBriefing,
+      openFullDiff,
+      onCodeViewToggle,
       mechEmpty,
       coverageClass,
       canRun,

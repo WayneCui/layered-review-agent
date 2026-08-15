@@ -17,7 +17,7 @@ def build_author_quiz(packet: dict[str, Any] | None) -> dict[str, Any]:
         ]
     return {
         "questions": questions,
-        "instruction": "合入前作者须用自己的话回答下列问题；若讲不清，应阻断合入。",
+        "instruction": "合入前审阅者须能用自己的话回答下列问题；若讲不清，应阻断合入。",
     }
 
 
@@ -25,6 +25,6 @@ def record_decision(passed: bool, note: str = "") -> dict[str, Any]:
     return {
         "passed": passed,
         "note": note,
-        "decision": "author_understood" if passed else "author_unclear",
-        "decision_zh": "作者已理解" if passed else "作者讲不清",
+        "decision": "reviewer_understood" if passed else "reviewer_unclear",
+        "decision_zh": "审阅者已理解" if passed else "审阅者讲不清",
     }
