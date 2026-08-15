@@ -34,6 +34,7 @@ class AgentConfig:
     code_view: bool = True
     plantuml_render: bool = True
     llm: LlmConfig = field(default_factory=LlmConfig)
+    default_repo: str = ""
 
     def resolved_db_path(self) -> Path:
         if self.db_path is not None:
@@ -82,6 +83,32 @@ def _merge_env_llm(llm: LlmConfig) -> LlmConfig:
     return llm
 
 
+def find_default_config() -> Path | None:
+    """Locate agent.yaml without assuming the cwd is the tool repo.
+
+    Order: LRA_CONFIG → ./config/agent.yaml → walk up from this package
+    until layered-review-agent/config/agent.yaml is found.
+    """
+    env = os.environ.get("LRA_CONFIG", "").strip()
+    if env:
+        p = Path(env).expanduser()
+        return p.resolve() if p.is_file() else None
+    cwd = Path("config/agent.yaml")
+    if cwd.is_file():
+        return cwd.resolve()
+    for parent in Path(__file__).resolve().parents:
+        cand = parent / "config" / "agent.yaml"
+        if cand.is_file():
+            return cand
+    return None
+
+
+def _resolve_against_config(value: Path, config_path: Path | None) -> Path:
+    if value.is_absolute() or config_path is None:
+        return value
+    return (config_path.parent / value).resolve()
+
+
 def load_config(path: Path | None = None) -> AgentConfig:
     raw: dict[str, Any] = {}
     if path is not None and path.is_file():
@@ -91,8 +118,12 @@ def load_config(path: Path | None = None) -> AgentConfig:
                 raise ValueError(f"config must be a mapping: {path}")
             raw = loaded
 
-    data_dir = Path(raw.get("data_dir", "data"))
-    db_path = Path(raw["db_path"]) if raw.get("db_path") else None
+    data_dir = _resolve_against_config(Path(raw.get("data_dir", "data")), path)
+    db_path = (
+        _resolve_against_config(Path(raw["db_path"]), path)
+        if raw.get("db_path")
+        else None
+    )
     server = raw.get("server") or {}
     gate = raw.get("gate") or {}
     pipeline = raw.get("pipeline") or {}

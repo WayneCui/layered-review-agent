@@ -40,12 +40,26 @@ export LRA_LLM_API_KEY=sk-...
 
 ## 运行看板
 
+在工具目录：
+
 ```bash
 uv run layered-review-agent serve
 # 打开 http://127.0.0.1:8765/
 ```
 
-1. 在顶栏填入本机 git 仓库路径  
+从任意 git 仓库绑定该仓（`--repo` 只填顶栏路径，**不**自动导入、不跑 L1–L5）。配置和 `review.db` 仍落在工具自己的 `data/`，不会写进被审仓库：
+
+```bash
+# 已在工具目录
+uv run layered-review-agent serve --repo /path/to/other/repo
+
+# 已在被审仓库根目录（-c 指向工具配置；也可设 LRA_CONFIG）
+layered-review-agent -c /path/to/layered-review-agent/config/agent.yaml serve --repo .
+```
+
+若 8765 已有看板在跑，带 `--repo` 的命令会改绑现有进程，不会再起一个端口。
+
+1. 顶栏 Repo 会优先用 `--repo` 解析出的 git 根；也可手改  
 2. 选择 `dirty`（工作区）或 `branch`（base…head）  
 3. **导入** → 卡片出现在 Inbox  
 4. 点 **Run** 自动推进到下一人工闸门或 Done/Blocked  
@@ -69,6 +83,8 @@ uv run pytest -q
 | `pipeline.plantuml_render` | 若本机有 `plantuml`，额外写出 PNG（默认 true；失败则看板用 Mermaid） |
 | `server.host/port` | 看板监听地址 |
 | `llm.*` | OpenAI-compatible 接口 |
+
+相对路径的 `data_dir` / `db_path` 相对 **配置文件所在目录** 解析，避免从被审仓库启动时把库写进对方仓库。也可用环境变量 `LRA_CONFIG` 指定 `agent.yaml`。
 
 ## 非目标（当前）
 

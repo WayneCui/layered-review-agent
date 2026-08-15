@@ -22,6 +22,7 @@ from layered_review_agent.git_source import (
     list_branches,
     list_commits,
     repo_identity,
+    resolve_repo,
     spec_from_commit_message,
 )
 from layered_review_agent.orchestrator import Orchestrator
@@ -84,6 +85,10 @@ class TitleBody(BaseModel):
     title: str = ""
 
 
+class SessionRepoBody(BaseModel):
+    repo_path: str
+
+
 def create_app(config: AgentConfig | None = None) -> FastAPI:
     cfg = config or load_config()
     cfg.data_dir.mkdir(parents=True, exist_ok=True)
@@ -117,7 +122,17 @@ def create_app(config: AgentConfig | None = None) -> FastAPI:
             "llm_enabled": cfg.llm.enabled,
             "max_loc": cfg.max_loc,
             "code_view": cfg.code_view,
+            "default_repo": cfg.default_repo or "",
         }
+
+    @app.post("/api/session/repo")
+    def set_session_repo(body: SessionRepoBody) -> dict[str, Any]:
+        try:
+            root = resolve_repo(body.repo_path)
+        except GitSourceError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        cfg.default_repo = str(root)
+        return meta()
 
     @app.get("/api/board")
     def board(repo_path: str | None = None) -> dict[str, Any]:

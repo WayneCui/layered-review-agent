@@ -4,7 +4,7 @@ createApp({
   setup() {
     const columns = ref([]);
     const patterns = ref([]);
-    const meta = ref({ llm_enabled: false, max_loc: 400 });
+    const meta = ref({ llm_enabled: false, max_loc: 400, default_repo: "" });
     const busy = ref(false);
     const error = ref("");
     const detail = ref(null);
@@ -224,6 +224,15 @@ createApp({
     async function loadMeta() {
       try {
         meta.value = await api("/api/meta");
+        const bound = (meta.value.default_repo || "").trim();
+        if (bound) {
+          form.value.repo_path = bound;
+          try {
+            localStorage.setItem("lra.repo_path", bound);
+          } catch (_) {
+            /* ignore */
+          }
+        }
       } catch (_) {
         /* ignore */
       }
