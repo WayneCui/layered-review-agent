@@ -17,6 +17,7 @@ from layered_review_agent.git_source.hunks import (
 )
 from layered_review_agent.llm.client import LlmClient
 from layered_review_agent.pipeline.plantuml import render_png
+from layered_review_agent.pipeline.read_guide import is_test_path
 
 SYSTEM = (
     "You produce a diff-scoped code sequence for human code review. "
@@ -29,6 +30,8 @@ SYSTEM = (
     "those ids (H1, H2, …). Do not invent hunk ids. "
     "5 to 9 participants. Messages must follow the critical path. "
     "collab_edges only if 3+ modules interact; otherwise []. "
+    "Participants are production modules only — never test files, "
+    "test_* functions, or tests/ packages. "
     "title, label, notes MUST be Simplified Chinese. "
     "Do not invent names that are not in EVIDENCE."
 )
@@ -111,6 +114,17 @@ def should_build_code_view(
     return False, "r1_short_path"
 
 
+def diagram_files(diff: DiffSummary) -> list[str]:
+    """Files that may appear on sequence/collab diagrams.
+
+    Test paths are dropped when any production file changed. A test-only
+    diff keeps the tests so the diagram is not empty.
+    """
+    files = [str(p) for p in (diff.files or []) if str(p).strip()]
+    prod = [f for f in files if not is_test_path(f)]
+    return prod if prod else files
+
+
 def extract_evidence(diff: DiffSummary) -> list[EvidenceItem]:
     """Deterministic participant candidates from the patch. No LLM."""
     items: list[EvidenceItem] = []
@@ -125,18 +139,23 @@ def extract_evidence(diff: DiffSummary) -> list[EvidenceItem]:
         seen.add(name)
         items.append(EvidenceItem(name=name, kind=kind, source=source))
 
-    for path in (diff.files or [])[:24]:
+    files = diagram_files(diff)
+    for path in files[:24]:
         p = Path(path)
         _add(p.stem, "module", path)
         if p.parent.name and p.parent.name not in {".", "src", "lib", "app"}:
             _add(p.parent.name, "module", str(p.parent))
 
-    patch = diff.patch or ""
-    for m in _CLASS.finditer(patch):
+    hunks = parse_hunks(diff.patch or "")
+    allow = set(files)
+    blob = "\n".join(h.preview for h in hunks if h.path in allow)
+    if not blob:
+        blob = diff.patch or ""
+    for m in _CLASS.finditer(blob):
         _add(m.group(1), "class", "patch")
-    for sym in extract_added_symbols(patch)[:24]:
+    for sym in extract_added_symbols(blob)[:24]:
         _add(sym, "function", "patch")
-    for m in _IMPORT.finditer(patch):
+    for m in _IMPORT.finditer(blob):
         pkg, names, single = m.group(1), m.group(2), m.group(3)
         if single:
             _add(single.split(".")[-1], "module", "import")
@@ -208,10 +227,11 @@ def _build(
     card_id: str,
 ) -> CodeView:
     allowed = {e.name: e for e in evidence}
-    allowed_hunks = {h.hunk_id for h in hunks}
+    prompt_hunks = _hunks_for_diagram(diff, hunks)
+    allowed_hunks = {h.hunk_id for h in prompt_hunks}
     raw: dict[str, Any] = {}
     if evidence:
-        user = _user_prompt(diff, evidence, critical_path, hunks)
+        user = _user_prompt(diff, evidence, critical_path, prompt_hunks)
         raw = llm.complete_json(SYSTEM, user)
     participants, messages, edges = _sanitize(raw, allowed, allowed_hunks)
     if len(participants) < 2 or not messages:
@@ -246,6 +266,12 @@ def _build(
     return view
 
 
+def _hunks_for_diagram(diff: DiffSummary, hunks: list[DiffHunk]) -> list[DiffHunk]:
+    allow = set(diagram_files(diff))
+    filtered = [h for h in hunks if h.path in allow]
+    return filtered if filtered else hunks
+
+
 def _user_prompt(
     diff: DiffSummary,
     evidence: list[EvidenceItem],
@@ -256,7 +282,7 @@ def _user_prompt(
         f"- {e.name} [{e.kind}] {e.source}" for e in evidence
     )
     path_lines = "\n".join(f"- {s}" for s in critical_path[:12]) or "- （无）"
-    files = "\n".join(f"- {f}" for f in (diff.files or [])[:24])
+    files = "\n".join(f"- {f}" for f in diagram_files(diff)[:24])
     return (
         f"Title: {diff.title}\n"
         f"Commit: {diff.commit_subject}\n"

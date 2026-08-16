@@ -307,6 +307,11 @@ def _role(path: str, blob: str) -> str:
     return "impl"
 
 
+def is_test_path(path: str) -> bool:
+    """True for tests/, test_*.py, *.test.js, *_spec, and similar."""
+    return _role(str(path or ""), "") == "test"
+
+
 def _looks_entry_path(n: str, parts: set[str], stem: str) -> bool:
     if parts & _ENTRY_PARTS:
         return True

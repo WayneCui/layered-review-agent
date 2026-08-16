@@ -10,6 +10,7 @@ from layered_review_agent.git_source.diff import DiffSummary
 from layered_review_agent.llm.client import FakeLlm
 from layered_review_agent.pipeline.code_view import (
     build_code_view,
+    diagram_files,
     extract_evidence,
     should_build_code_view,
     to_mermaid,
@@ -63,6 +64,51 @@ def test_extract_evidence_from_patch():
     assert "login" in names
     assert "auth" in names
     assert "TokenStore" in names
+
+
+def test_diagram_skips_test_files_when_production_changed():
+    d = _diff(
+        files=["src/auth/login.py", "tests/test_login.py"],
+        patch=(
+            "diff --git a/src/auth/login.py b/src/auth/login.py\n"
+            "--- a/src/auth/login.py\n"
+            "+++ b/src/auth/login.py\n"
+            "@@ -1,2 +1,4 @@\n"
+            "+class TokenStore:\n"
+            "+    pass\n"
+            "diff --git a/tests/test_login.py b/tests/test_login.py\n"
+            "--- a/tests/test_login.py\n"
+            "+++ b/tests/test_login.py\n"
+            "@@ -1,2 +1,6 @@\n"
+            "+class FakeClient:\n"
+            "+    pass\n"
+            "+def test_login():\n"
+            "+    return FakeClient()\n"
+        ),
+    )
+    assert diagram_files(d) == ["src/auth/login.py"]
+    names = {e.name for e in extract_evidence(d)}
+    assert "login" in names
+    assert "TokenStore" in names
+    assert "test_login" not in names
+    assert "FakeClient" not in names
+
+
+def test_diagram_keeps_tests_when_only_tests_changed():
+    d = _diff(
+        files=["tests/test_login.py"],
+        patch=(
+            "diff --git a/tests/test_login.py b/tests/test_login.py\n"
+            "--- a/tests/test_login.py\n"
+            "+++ b/tests/test_login.py\n"
+            "@@ -1,2 +1,4 @@\n"
+            "+def test_login():\n"
+            "+    pass\n"
+        ),
+    )
+    assert diagram_files(d) == ["tests/test_login.py"]
+    names = {e.name for e in extract_evidence(d)}
+    assert "test_login" in names
 
 
 def test_sanitize_drops_invented_names():
