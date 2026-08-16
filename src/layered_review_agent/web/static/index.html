@@ -6,7 +6,7 @@
 <title>Layered Review Agent</title>
 <script src="https://unpkg.com/vue@3.5.13/dist/vue.global.prod.js"></script>
 <script src="https://unpkg.com/mermaid@11.4.1/dist/mermaid.min.js"></script>
-<link rel="stylesheet" href="/static/styles.css?v=col-zh-1">
+<link rel="stylesheet" href="/static/styles.css?v=drop-jump-badge-1">
 </head>
 <body>
 <div id="app">
@@ -19,7 +19,6 @@
     <span class="badge" :class="meta.llm_enabled ? 'on' : 'off'">
       LLM {{ meta.llm_enabled ? 'on' : 'offline/Fake' }}
     </span>
-    <span class="badge on">步骤可跳 diff</span>
   </header>
 
   <section class="import-bar">
@@ -776,6 +775,6 @@
     </div>
   </aside>
 </div>
-<script src="/static/app.js?v=col-zh-1"></script>
+<script src="/static/app.js?v=drop-jump-badge-1"></script>
 </body>
 </html>
