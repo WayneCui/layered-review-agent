@@ -182,6 +182,31 @@ def collect_diff(
     )
 
 
+def resolve_ref(repo_path: str | Path, ref: str) -> str:
+    """Resolve a ref to a commit SHA. Raises GitSourceError if unknown."""
+    repo = resolve_repo(repo_path)
+    out = _run_git(repo, "rev-parse", "--verify", ref)
+    sha = out.strip()
+    if not sha:
+        raise GitSourceError(f"unknown ref: {ref}")
+    return sha
+
+
+def suggest_auto_import(repo_path: str | Path) -> DiffSummary | None:
+    """Pick the current review unit: dirty if uncommitted, else default-base…HEAD.
+
+    Returns None when the working tree is clean and the branch has no commits
+    ahead of the default base. Does not create a card.
+    """
+    dirty = collect_diff(repo_path, mode="dirty")
+    if dirty.files:
+        return dirty
+    branch = collect_diff(repo_path, mode="branch")
+    if branch.files:
+        return branch
+    return None
+
+
 _DEF_BODY = (
     r"(?:export\s+)?(?:async\s+)?(?:function\s+(\w+)|"
     r"(?:const|let|var)\s+(\w+)\s*=\s*(?:async\s*)?\(|"

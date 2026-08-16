@@ -491,9 +491,14 @@ createApp({
     }
 
     function canRun(card) {
-      return ["inbox", "l1_gate", "l2_intent", "l3_risk", "l4_review"].includes(
-        card.status
-      );
+      return [
+        "inbox",
+        "l1_gate",
+        "l2_intent",
+        "l3_risk",
+        "l4_review",
+        "blocked",
+      ].includes(card.status);
     }
 
     function canBlock(card) {

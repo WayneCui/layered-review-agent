@@ -47,7 +47,7 @@ uv run layered-review-agent serve
 # 打开 http://127.0.0.1:8765/
 ```
 
-从任意 git 仓库绑定该仓（`--repo` 只填顶栏路径，**不**自动导入、不跑 L1–L5）。配置和 `review.db` 仍落在工具自己的 `data/`，不会写进被审仓库：
+从任意 git 仓库绑定该仓。`--repo` 会填顶栏路径，并**自动导入一张卡**（有未提交 → dirty；否则 `main…HEAD` 净 diff）。**不**自动跑 L1–L5。配置和 `review.db` 仍落在工具自己的 `data/`，不会写进被审仓库：
 
 ```bash
 # 已在工具目录
@@ -55,9 +55,12 @@ uv run layered-review-agent serve --repo /path/to/other/repo
 
 # 已在被审仓库根目录（-c 指向工具配置；也可设 LRA_CONFIG）
 layered-review-agent -c /path/to/layered-review-agent/config/agent.yaml serve --repo .
+
+# 只绑定路径、不建卡
+layered-review-agent serve --repo . --no-import
 ```
 
-若 8765 已有看板在跑，带 `--repo` 的命令会改绑现有进程，不会再起一个端口。
+若 8765 已有看板在跑，带 `--repo` 的命令会改绑现有进程（并按同样规则导入），不会再起一个端口。工作区干净且没有领先默认基线的提交时，不建卡。已有未结束的同范围卡会复用，不重复导入。
 
 1. 顶栏 Repo 会优先用 `--repo` 解析出的 git 根；也可手改  
 2. 选择 `dirty`（工作区）或 `branch`（base…head）  

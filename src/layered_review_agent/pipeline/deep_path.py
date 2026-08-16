@@ -62,6 +62,7 @@ def build_attention_packet(
     risk: RiskResult,
     mech: MechFindings,
     acceptance_criteria: str = "",
+    gate_warnings: list[str] | None = None,
 ) -> dict[str, Any]:
     hunks = parse_hunks(diff.patch or "")
     allowed_hunks = {h.hunk_id for h in hunks}
@@ -89,7 +90,8 @@ def build_attention_packet(
     steps = [str(s) for s in (raw.get("critical_path") or [])]
     judges = _merge_judges(
         list(raw.get("human_must_judge") or []),
-        list(intent.gaps) if intent and not intent.aligned else [],
+        (list(intent.gaps) if intent and not intent.aligned else [])
+        + list(gate_warnings or []),
     )
     packet = {
         "intent_alignment": intent.to_dict() if intent else None,

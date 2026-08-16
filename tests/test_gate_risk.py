@@ -39,6 +39,14 @@ def test_gate_blocks_or_true():
     assert any("ci_cheat" in x for x in r.reasons)
 
 
+def test_gate_warns_remove_assert_does_not_block():
+    d = _diff(patch="- assert x is not None\n+ x = x or default\n")
+    r = run_gate(d)
+    assert r.ok
+    assert r.reasons == []
+    assert "ci_cheat:remove_assert" in r.warnings
+
+
 def test_gate_passes_small_clean():
     d = _diff(additions=20, deletions=5, patch="+ def hello():\n+    return 1\n")
     r = run_gate(d)

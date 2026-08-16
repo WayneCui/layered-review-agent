@@ -8,7 +8,9 @@ from layered_review_agent.git_source.diff import (
     extract_added_symbols,
     extract_removed_symbols,
     repo_identity,
+    resolve_ref,
     resolve_repo,
+    suggest_auto_import,
 )
 from layered_review_agent.git_source.hunks import (
     DiffHunk,
@@ -46,6 +48,8 @@ __all__ = [
     "list_commits",
     "parse_hunks",
     "repo_identity",
+    "resolve_ref",
     "resolve_repo",
     "spec_from_commit_message",
+    "suggest_auto_import",
 ]

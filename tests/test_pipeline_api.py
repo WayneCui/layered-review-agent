@@ -99,6 +99,29 @@ def test_r0_pipeline_auto_done(orch: Orchestrator, git_repo: Path):
     assert card["risk_tier"] == "R0"
 
 
+def test_run_from_blocked_reopens(orch: Orchestrator, git_repo: Path):
+    card = orch.import_card(repo_path=str(git_repo), mode="dirty")
+    orch.block(card["id"], "ci_cheat:remove_assert")
+    card = orch.run_until_pause(card["id"])
+    assert card["status"] == "done"
+    assert not card.get("block_reason")
+
+
+def test_remove_assert_warns_but_does_not_block(orch: Orchestrator, git_repo: Path):
+    src = git_repo / "util.py"
+    src.write_text("def f(x):\n    assert x\n    return x\n", encoding="utf-8")
+    _git(git_repo, "add", "util.py")
+    _git(git_repo, "commit", "-m", "add util")
+    src.write_text("def f(x):\n    return x\n", encoding="utf-8")
+    card = orch.import_card(repo_path=str(git_repo), mode="dirty")
+    card = orch.run_until_pause(card["id"])
+    assert card["status"] != "blocked"
+    gate = (orch.repo.latest_artifact(card["id"], "diff_summary") or {}).get(
+        "payload", {}
+    ).get("gate", {})
+    assert "ci_cheat:remove_assert" in (gate.get("warnings") or [])
+
+
 def test_update_spec_before_run_does_not_create_intent(orch: Orchestrator, git_repo: Path):
     card = orch.import_card(repo_path=str(git_repo), mode="dirty")
     card = orch.update_spec(card["id"], "README 必须保留一级标题")

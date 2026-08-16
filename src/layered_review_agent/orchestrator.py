@@ -11,7 +11,14 @@ from typing import Any
 
 from layered_review_agent.config import AgentConfig
 from layered_review_agent.db.repository import CardRepository, new_id
-from layered_review_agent.git_source.diff import DiffSummary, collect_diff
+from layered_review_agent.git_source.diff import (
+    DiffSummary,
+    GitSourceError,
+    collect_diff,
+    repo_identity,
+    resolve_ref,
+    suggest_auto_import,
+)
 from layered_review_agent.git_source.hunks import hunk_locations
 from layered_review_agent.git_source.refs import (
     commit_parent,
@@ -20,7 +27,7 @@ from layered_review_agent.git_source.refs import (
 )
 from layered_review_agent.llm.client import LlmClient, build_llm
 from layered_review_agent.pipeline.deep_path import build_attention_packet
-from layered_review_agent.pipeline.gate import run_gate
+from layered_review_agent.pipeline.gate import run_gate, warning_texts
 from layered_review_agent.pipeline.intent import IntentResult, run_intent
 from layered_review_agent.pipeline.knowledge import build_author_quiz, record_decision
 from layered_review_agent.pipeline.change_map import build_change_map
@@ -49,6 +56,26 @@ def _normalize_title(text: str) -> str:
 
 def _card_title(title: str | None, diff: DiffSummary) -> str:
     return _normalize_title(title or "") or diff.title
+
+
+@dataclass
+class AutoImportResult:
+    kind: str
+    card: dict[str, Any] | None = None
+
+
+def _same_branch_range(card: dict[str, Any], diff: DiffSummary) -> bool:
+    repo = str(diff.repo_path)
+    try:
+        return resolve_ref(repo, card["base_ref"]) == resolve_ref(
+            repo, diff.base_ref
+        ) and resolve_ref(repo, card["head_ref"]) == resolve_ref(
+            repo, diff.head_ref
+        )
+    except GitSourceError:
+        return (
+            card["base_ref"] == diff.base_ref and card["head_ref"] == diff.head_ref
+        )
 
 
 @dataclass
@@ -103,6 +130,35 @@ class Orchestrator:
                 },
             )
         return card
+
+    def auto_import(self, repo_path: str) -> AutoImportResult:
+        """Create or reuse a card for the current dirty/branch unit. Does not Run."""
+        diff = suggest_auto_import(repo_path)
+        if diff is None:
+            return AutoImportResult(kind="empty")
+        existing = self._find_open_matching(diff)
+        if existing is not None:
+            return AutoImportResult(kind=f"existing_{diff.mode}", card=existing)
+        card = self.import_card(
+            repo_path=str(diff.repo_path),
+            mode=diff.mode,
+            base_ref=diff.base_ref if diff.mode == "branch" else None,
+            head_ref=diff.head_ref if diff.mode == "branch" else "HEAD",
+        )
+        return AutoImportResult(kind=diff.mode, card=card)
+
+    def _find_open_matching(self, diff: DiffSummary) -> dict[str, Any] | None:
+        want = repo_identity(diff.repo_path)
+        for card in self.repo.list_cards():
+            if card["status"] in (st.DONE, st.BLOCKED):
+                continue
+            if repo_identity(card["repo_path"]) != want:
+                continue
+            if card["mode"] != diff.mode:
+                continue
+            if diff.mode == "dirty" or _same_branch_range(card, diff):
+                return card
+        return None
 
     def import_batch_after_start(
         self,
@@ -253,9 +309,11 @@ class Orchestrator:
         if card is None:
             raise KeyError(card_id)
 
-        # Move inbox -> l1 automatically when run is requested
+        # Move inbox / blocked -> l1 when run is requested
         if card["status"] == st.INBOX:
             card = self.repo.transition(card_id, st.L1_GATE, message="start gate")
+        elif card["status"] == st.BLOCKED:
+            card = self.repo.transition(card_id, st.L1_GATE, message="reopen gate")
 
         safety = 0
         while safety < 12:
@@ -325,7 +383,7 @@ class Orchestrator:
                 "risk_reasons": risk.reasons,
                 "mech_findings": mech.to_dict(),
                 "critical_path": ["R0 自动放行：确认 CI 已通过即可"],
-                "human_must_judge": [],
+                "human_must_judge": self._gate_warning_texts(card),
                 "attention_summary": "R0——格式化 / 文档 / 锁文件类变更；闸门通过后自动完成。",
                 "author_quiz": [],
                 "merge_gate": "auto_done",
@@ -385,6 +443,7 @@ class Orchestrator:
             risk=risk,
             mech=mech,
             acceptance_criteria=card.get("acceptance_criteria") or "",
+            gate_warnings=self._gate_warning_texts(card),
         )
         # Union omitted paths for briefing "请人工扫"
         omitted = list(packet.get("omitted_files") or [])
@@ -419,6 +478,11 @@ class Orchestrator:
                 message="skim complete -> knowledge",
                 risk_tier=risk.tier,
             )
+
+    def _gate_warning_texts(self, card: dict[str, Any]) -> list[str]:
+        art = self.repo.latest_artifact(card["id"], "diff_summary")
+        gate = ((art or {}).get("payload") or {}).get("gate") or {}
+        return warning_texts(list(gate.get("warnings") or []))
 
     def _store_code_view(
         self,

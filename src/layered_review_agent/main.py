@@ -11,11 +11,16 @@ from pathlib import Path
 
 
 def rebind_running_server(
-    host: str, port: int, repo_path: str, timeout: float = 0.6
-) -> str | None:
+    host: str,
+    port: int,
+    repo_path: str,
+    *,
+    auto_import: bool = False,
+    timeout: float = 0.6,
+) -> dict | None:
     """If a board is already listening, bind default_repo on it.
 
-    Returns the absolute repo path on success, or None if nothing is listening.
+    Returns the /api/session/repo payload on success, or None if nothing is listening.
     """
     base = f"http://{host}:{port}"
     try:
@@ -24,7 +29,9 @@ def rebind_running_server(
                 return None
     except OSError:
         return None
-    body = json.dumps({"repo_path": repo_path}).encode()
+    body = json.dumps(
+        {"repo_path": repo_path, "auto_import": auto_import}
+    ).encode()
     req = urllib.request.Request(
         f"{base}/api/session/repo",
         data=body,
@@ -32,15 +39,23 @@ def rebind_running_server(
         method="POST",
     )
     try:
-        with urllib.request.urlopen(req, timeout=2.0) as resp:
-            payload = json.loads(resp.read().decode())
+        with urllib.request.urlopen(req, timeout=8.0) as resp:
+            return json.loads(resp.read().decode())
     except urllib.error.HTTPError as exc:
         detail = exc.read().decode(errors="replace")
         raise SystemExit(
             f"board already on {base} but refused --repo: {detail}\n"
             "restart serve to pick up this CLI"
         ) from exc
-    return str(payload.get("default_repo") or repo_path)
+
+
+def _print_import(kind: str, card: dict | None) -> None:
+    if kind == "empty":
+        print("auto-import: nothing to import (clean tree, no commits ahead)", flush=True)
+        return
+    title = (card or {}).get("title") or ""
+    cid = (card or {}).get("id") or ""
+    print(f"auto-import: {kind}  {cid}  {title}", flush=True)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -60,7 +75,12 @@ def main(argv: list[str] | None = None) -> int:
     serve_p.add_argument(
         "--repo",
         default=None,
-        help="git repo to bind as the board default (e.g. .); does not import or run",
+        help="git repo to bind as the board default (e.g. .); also auto-imports unless --no-import",
+    )
+    serve_p.add_argument(
+        "--no-import",
+        action="store_true",
+        help="with --repo, only bind the path; do not create a card",
     )
 
     sub.add_parser("init-db", help="create SQLite schema")
@@ -98,12 +118,21 @@ def main(argv: list[str] | None = None) -> int:
             except GitSourceError as exc:
                 print(str(exc), file=sys.stderr)
                 return 2
-            rebound = rebind_running_server(host, port, cfg.default_repo)
+            do_import = not args.no_import
+            rebound = rebind_running_server(
+                host, port, cfg.default_repo, auto_import=do_import
+            )
             if rebound is not None:
                 print(
-                    f"rebound existing board → http://{host}:{port}/  repo={rebound}",
+                    f"rebound existing board → http://{host}:{port}/  "
+                    f"repo={rebound.get('default_repo') or cfg.default_repo}",
                     flush=True,
                 )
+                if do_import:
+                    _print_import(
+                        str(rebound.get("import_kind") or "empty"),
+                        rebound.get("imported"),
+                    )
                 return 0
 
         import uvicorn
@@ -114,6 +143,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Layered Review Agent → http://{host}:{port}/", flush=True)
         if cfg.default_repo:
             print(f"default repo: {cfg.default_repo}", flush=True)
+            if not args.no_import:
+                result = app.state.orch.auto_import(cfg.default_repo)
+                _print_import(result.kind, result.card)
         if cfg_path is not None:
             print(f"config: {cfg_path}", flush=True)
         print(f"db: {cfg.resolved_db_path()}", flush=True)

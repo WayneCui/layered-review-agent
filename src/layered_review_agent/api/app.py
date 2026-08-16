@@ -87,6 +87,7 @@ class TitleBody(BaseModel):
 
 class SessionRepoBody(BaseModel):
     repo_path: str
+    auto_import: bool = False
 
 
 def create_app(config: AgentConfig | None = None) -> FastAPI:
@@ -132,7 +133,12 @@ def create_app(config: AgentConfig | None = None) -> FastAPI:
         except GitSourceError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         cfg.default_repo = str(root)
-        return meta()
+        out = meta()
+        if body.auto_import:
+            result = orch.auto_import(str(root))
+            out["import_kind"] = result.kind
+            out["imported"] = result.card
+        return out
 
     @app.get("/api/board")
     def board(repo_path: str | None = None) -> dict[str, Any]:
