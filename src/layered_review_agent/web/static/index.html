@@ -6,7 +6,7 @@
 <title>Layered Review Agent</title>
 <script src="https://unpkg.com/vue@3.5.13/dist/vue.global.prod.js"></script>
 <script src="https://unpkg.com/mermaid@11.4.1/dist/mermaid.min.js"></script>
-<link rel="stylesheet" href="/static/styles.css?v=l4-fallback-1">
+<link rel="stylesheet" href="/static/styles.css?v=col-zh-1">
 </head>
 <body>
 <div id="app">
@@ -733,7 +733,7 @@
                   @click="organizeRecitation"
                   :disabled="busy || !recitationTranscript.trim()"
                 >整理要点</button>
-                <span class="muted" v-else>卡片进入 L5 Knowledge 后可整理口述。</span>
+                <span class="muted" v-else>卡片进入 L5 确认后可整理口述。</span>
               </div>
               <template v-if="latestArtifact('recitation_notes')">
                 <p v-if="artifactFields('recitation_notes').error" class="muted">
@@ -776,6 +776,6 @@
     </div>
   </aside>
 </div>
-<script src="/static/app.js?v=l4-fallback-1"></script>
+<script src="/static/app.js?v=col-zh-1"></script>
 </body>
 </html>

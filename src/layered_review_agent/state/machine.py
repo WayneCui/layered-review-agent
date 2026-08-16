@@ -26,15 +26,15 @@ BOARD_COLUMNS: tuple[str, ...] = (
 )
 
 COLUMN_LABELS: dict[str, str] = {
-    INBOX: "Inbox",
-    L1_GATE: "L1 Gate",
-    L2_INTENT: "L2 Intent",
-    L3_RISK: "L3 Risk",
-    L4_REVIEW: "L4 Review",
-    WAITING_HUMAN: "Waiting Human",
-    L5_KNOWLEDGE: "L5 Knowledge",
-    DONE: "Done",
-    BLOCKED: "Blocked",
+    INBOX: "收件箱",
+    L1_GATE: "L1 闸门",
+    L2_INTENT: "L2 意图",
+    L3_RISK: "L3 风险",
+    L4_REVIEW: "L4 精读",
+    WAITING_HUMAN: "待人工",
+    L5_KNOWLEDGE: "L5 确认",
+    DONE: "完成",
+    BLOCKED: "已阻断",
 }
 
 ALLOWED_TRANSITIONS: dict[str, frozenset[str]] = {
