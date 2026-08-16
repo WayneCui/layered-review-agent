@@ -4,7 +4,7 @@ createApp({
   setup() {
     const columns = ref([]);
     const patterns = ref([]);
-    const meta = ref({ llm_enabled: false, max_loc: 400, default_repo: "" });
+    const meta = ref({ llm_enabled: false, max_loc: 400, default_repo: "", ide: "cursor" });
     const busy = ref(false);
     const error = ref("");
     const detail = ref(null);
@@ -655,23 +655,53 @@ createApp({
       return { path: rel, line, absPath: repo + "/" + rel };
     }
 
-    function ideaHref(hunkId) {
+    const IDEA_EXT = { java: 1, kt: 1, kts: 1 };
+    const CURSOR_EXT = {
+      py: 1, pyi: 1, pyw: 1, ipynb: 1,
+      js: 1, jsx: 1, ts: 1, tsx: 1, mjs: 1, cjs: 1, vue: 1,
+    };
+    const EDITOR_NAME = { idea: "IDEA", cursor: "Cursor", vscode: "VS Code" };
+
+    function repoEditor() {
+      return (detail.value && detail.value.ide) || (meta.value && meta.value.ide) || "cursor";
+    }
+
+    function editorFor(relPath) {
+      const parts = String(relPath || "").split(".");
+      const ext = parts.length > 1 ? parts.pop().toLowerCase() : "";
+      if (IDEA_EXT[ext]) return "idea";
+      if (CURSOR_EXT[ext]) return "cursor";
+      return repoEditor();
+    }
+
+    function editorHref(hunkId) {
       const loc = hunkLocation(hunkId);
       if (!loc) return "";
-      return "idea://open?file=" + encodeURI(loc.absPath) + "&line=" + loc.line;
+      const ed = editorFor(loc.path);
+      if (ed === "idea") {
+        return "idea://open?file=" + encodeURI(loc.absPath) + "&line=" + loc.line;
+      }
+      return ed + "://file/" + encodeURI(loc.absPath) + ":" + loc.line;
     }
 
     function canOpenInIdea() {
       return Boolean(detail.value && detail.value.card.mode === "dirty");
     }
 
+    function editorButton(hunkId) {
+      const loc = hunkLocation(hunkId);
+      const ed = editorFor(loc ? loc.path : "");
+      return EDITOR_NAME[ed] || "Cursor";
+    }
+
     function ideaTitle(hunkId) {
       const loc = hunkLocation(hunkId);
       const where = loc ? loc.path + ":" + loc.line : "";
+      const name = editorButton(hunkId);
       if (!canOpenInIdea()) {
-        return "仅 dirty / 工作区卡片可打开 IDEA" + (where ? " · " + where : "");
+        return "仅 dirty / 工作区卡片可打开 " + name + (where ? " · " + where : "");
       }
-      return where ? "在 IDEA 打开 " + where : "在 IDEA 打开";
+      return where ? "在 " + name + " 打开 " + where : "在 " + name + " 打开";
     }
 
     async function openInIdea(hunkId) {
@@ -679,7 +709,7 @@ createApp({
       if (!hunkLocation(hunkId)) {
         await loadFullDiff(detail.value.card.id);
       }
-      const href = ideaHref(hunkId);
+      const href = editorHref(hunkId);
       if (!href) {
         error.value = "无法定位到文件行";
         return;
@@ -889,6 +919,7 @@ createApp({
       pathAnchor,
       jumpToHunk,
       canOpenInIdea,
+      editorButton,
       ideaTitle,
       openInIdea,
       similarHelpers,

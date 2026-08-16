@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field
 from layered_review_agent.config import AgentConfig, load_config
 from layered_review_agent.db.migrations import connect, init_db
 from layered_review_agent.db.repository import CardRepository
+from layered_review_agent.ide_link import detect_editor
 from layered_review_agent.git_source import (
     GitSourceError,
     commit_message_payload,
@@ -124,6 +125,7 @@ def create_app(config: AgentConfig | None = None) -> FastAPI:
             "max_loc": cfg.max_loc,
             "code_view": cfg.code_view,
             "default_repo": cfg.default_repo or "",
+            "ide": detect_editor(cfg.default_repo) if cfg.default_repo else "cursor",
         }
 
     @app.post("/api/session/repo")
@@ -293,6 +295,7 @@ def create_app(config: AgentConfig | None = None) -> FastAPI:
             "artifacts": repo.list_artifacts(card_id),
             "events": repo.list_events(card_id),
             "checklist": repo.get_checklist(card_id),
+            "ide": detect_editor(card.get("repo_path") or ""),
         }
 
     @app.post("/api/cards/{card_id}/checklist")
