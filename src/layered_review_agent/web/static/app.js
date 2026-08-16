@@ -18,6 +18,7 @@ createApp({
     const branches = ref([]);
     const commits = ref([]);
     const commitsLoading = ref(false);
+    const sameRef = ref(false);
     const form = ref({
       repo_path: "",
       mode: "branch",
@@ -72,6 +73,7 @@ createApp({
     async function loadCommits() {
       form.value.commit_sha = "";
       commits.value = [];
+      sameRef.value = false;
       if (form.value.mode !== "branch" || !form.value.repo_path) return;
       if (!form.value.base_ref || !form.value.head_ref) return;
       commitsLoading.value = true;
@@ -85,10 +87,12 @@ createApp({
         });
         const data = await api(`/api/git/commits?${q}`);
         commits.value = data.commits || [];
+        sameRef.value = Boolean(data.same_ref);
         await fillSpecFromCommit();
       } catch (e) {
         error.value = String(e.message || e);
         commits.value = [];
+        sameRef.value = false;
       } finally {
         commitsLoading.value = false;
       }
@@ -895,6 +899,7 @@ createApp({
       specDraft,
       branches,
       commits,
+      sameRef,
       commitsLoading,
       form,
       refresh,

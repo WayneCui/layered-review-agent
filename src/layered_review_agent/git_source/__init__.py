@@ -26,6 +26,7 @@ from layered_review_agent.git_source.refs import (
     list_branches,
     list_commits,
     commit_message_payload,
+    same_revision,
     spec_from_commit_message,
 )
 
@@ -50,6 +51,7 @@ __all__ = [
     "repo_identity",
     "resolve_ref",
     "resolve_repo",
+    "same_revision",
     "spec_from_commit_message",
     "suggest_auto_import",
 ]

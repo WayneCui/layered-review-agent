@@ -10,6 +10,7 @@ from layered_review_agent.git_source.diff import (
     GitSourceError,
     _run_git,
     default_base_ref,
+    resolve_ref,
     resolve_repo,
 )
 
@@ -44,6 +45,16 @@ def list_branches(repo_path: str | Path) -> list[str]:
     return branches
 
 
+def same_revision(repo_path: str | Path, left: str, right: str) -> bool:
+    """True when two refs resolve to the same commit."""
+    try:
+        return resolve_ref(repo_path, left or "HEAD") == resolve_ref(
+            repo_path, right or "HEAD"
+        )
+    except GitSourceError:
+        return False
+
+
 def list_commits(
     repo_path: str | Path,
     *,
@@ -51,6 +62,7 @@ def list_commits(
     head_ref: str = "HEAD",
     limit: int = 100,
     reverse: bool = False,
+    history_if_same: bool = True,
 ) -> list[CommitInfo]:
     repo = resolve_repo(repo_path)
     base = base_ref or default_base_ref(repo)
@@ -67,7 +79,12 @@ def list_commits(
     ]
     if reverse:
         args.append("--reverse")
-    args.append(f"{base}..{head}")
+    if history_if_same and same_revision(repo, base, head):
+        # Only one branch / same tip: list that line's history (skip root).
+        args.append("--min-parents=1")
+        args.append(head)
+    else:
+        args.append(f"{base}..{head}")
     out = _run_git(repo, *args, check=False)
     commits: list[CommitInfo] = []
     for line in out.splitlines():

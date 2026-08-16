@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 from typing import Any
 
@@ -17,6 +18,7 @@ from layered_review_agent.pipeline.intent import IntentResult, select_intent_pat
 from layered_review_agent.pipeline.mech_scan import MechFindings
 from layered_review_agent.pipeline.risk import RiskResult
 
+_LOG = logging.getLogger(__name__)
 _PACKET_PATCH_CAP = 80_000
 
 SYSTEM = (
@@ -85,7 +87,20 @@ def build_attention_packet(
     )
     if omitted:
         user += "\n\n未放入 Diff 的文件：" + "、".join(omitted) + "。不要写成「变更中不存在」。"
-    raw = llm.complete_json(SYSTEM, user)
+    try:
+        raw = llm.complete_json(SYSTEM, user)
+    except Exception as exc:  # noqa: BLE001 — packet LLM must not stick the card in L4
+        _LOG.warning("attention packet LLM failed: %s", exc)
+        return fallback_attention_packet(
+            diff,
+            intent=intent,
+            risk=risk,
+            mech=mech,
+            omitted=omitted,
+            gate_warnings=gate_warnings,
+            error=str(exc),
+            hunks=hunks,
+        )
     gate = _merge_gate(risk)
     steps = [str(s) for s in (raw.get("critical_path") or [])]
     judges = _merge_judges(
@@ -116,6 +131,46 @@ def build_attention_packet(
         "omitted_files": list(omitted),
     }
     return packet
+
+
+def fallback_attention_packet(
+    diff: DiffSummary,
+    *,
+    intent: IntentResult | None,
+    risk: RiskResult,
+    mech: MechFindings,
+    omitted: list[str],
+    gate_warnings: list[str] | None,
+    error: str,
+    hunks: list[Any] | None = None,
+) -> dict[str, Any]:
+    """Mechanical packet so L4 can still advance when the LLM call dies."""
+    gate = _merge_gate(risk)
+    parsed = hunks if hunks is not None else parse_hunks(diff.patch or "")
+    files = list(diff.files or [])[:8]
+    steps = [f"阅读 {path}" for path in files] or ["阅读本次净 diff"]
+    anchors = backfill_hunk_ids([{"text": step} for step in steps], parsed)
+    judges = _merge_judges(
+        ["注意力包 LLM 失败，请按读序直接精读 diff。"],
+        (list(intent.gaps) if intent and not intent.aligned else [])
+        + list(gate_warnings or []),
+    )
+    return {
+        "intent_alignment": intent.to_dict() if intent else None,
+        "risk_tier": risk.tier,
+        "risk_reasons": risk.reasons,
+        "mech_findings": mech.to_dict(),
+        "critical_path": steps,
+        "critical_path_anchors": anchors,
+        "human_must_judge": judges,
+        "attention_summary": "注意力包生成失败，已用机械扫描结果继续。请直接读 diff。",
+        "failure_story": "",
+        "author_quiz": [],
+        "merge_gate": gate,
+        "merge_gate_zh": MERGE_GATE_ZH.get(gate, gate),
+        "omitted_files": list(omitted),
+        "llm_error": error[:500],
+    }
 
 
 _MAX_JUDGE = 5

@@ -122,6 +122,47 @@ def test_remove_assert_warns_but_does_not_block(orch: Orchestrator, git_repo: Pa
     assert "ci_cheat:remove_assert" in (gate.get("warnings") or [])
 
 
+def test_import_only_main_reviews_tip_commit(tmp_path: Path):
+    repo = tmp_path / "solo"
+    repo.mkdir()
+    _git(repo, "init")
+    _git(repo, "config", "user.email", "test@example.com")
+    _git(repo, "config", "user.name", "Test")
+    (repo / "README.md").write_text("# v1\n", encoding="utf-8")
+    _git(repo, "add", "README.md")
+    _git(repo, "commit", "-m", "init")
+    _git(repo, "branch", "-M", "main")
+    (repo / "README.md").write_text("# v2\n", encoding="utf-8")
+    _git(repo, "add", "README.md")
+    _git(repo, "commit", "-m", "bump")
+    cfg = AgentConfig(
+        data_dir=tmp_path / "data",
+        db_path=tmp_path / "data" / "review.db",
+        llm=LlmConfig(enabled=False),
+    )
+    client = TestClient(create_app(cfg))
+    listed = client.get(
+        "/api/git/commits",
+        params={"repo_path": str(repo), "base_ref": "main", "head_ref": "main"},
+    ).json()
+    assert listed["same_ref"] is True
+    assert listed["commits"][0]["subject"] == "bump"
+    r = client.post(
+        "/api/cards/import",
+        json={
+            "repo_path": str(repo),
+            "mode": "branch",
+            "base_ref": "main",
+            "head_ref": "main",
+        },
+    )
+    assert r.status_code == 200
+    card = r.json()
+    assert card["mode"] == "branch"
+    assert card["loc_stats"]["file_count"] >= 1
+    assert card["status"] == "inbox"
+
+
 def test_update_spec_before_run_does_not_create_intent(orch: Orchestrator, git_repo: Path):
     card = orch.import_card(repo_path=str(git_repo), mode="dirty")
     card = orch.update_spec(card["id"], "README 必须保留一级标题")

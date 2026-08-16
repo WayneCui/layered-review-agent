@@ -6,7 +6,7 @@
 <title>Layered Review Agent</title>
 <script src="https://unpkg.com/vue@3.5.13/dist/vue.global.prod.js"></script>
 <script src="https://unpkg.com/mermaid@11.4.1/dist/mermaid.min.js"></script>
-<link rel="stylesheet" href="/static/styles.css?v=ide-1">
+<link rel="stylesheet" href="/static/styles.css?v=l4-fallback-1">
 </head>
 <body>
 <div id="app">
@@ -46,7 +46,7 @@
     </label>
     <label v-if="form.mode === 'branch'" class="grow">Commit
       <select v-model="form.commit_sha" :disabled="commitsLoading || !commits.length" @change="fillSpecFromCommit">
-            <option value="">{{ commitsLoading ? '加载中…' : (commits.length ? '空=单卡审整段 Base…分支；选则只审该提交' : '该范围无 commit') }}</option>
+            <option value="">{{ commitsLoading ? '加载中…' : (commits.length ? (sameRef ? '空=审最新一次提交；选则只审该提交' : '空=单卡审整段 Base…分支；选则只审该提交') : '该范围无 commit') }}</option>
         <option v-for="c in commits" :key="c.sha" :value="c.sha">{{ c.label }}</option>
       </select>
     </label>
@@ -56,7 +56,7 @@
       class="btn outline"
       v-if="form.mode === 'branch'"
       @click="importBatch"
-      :disabled="busy || !form.repo_path || !form.head_ref"
+      :disabled="busy || !form.repo_path || !form.head_ref || sameRef"
     >批量导入并 Run</button>
   </section>
   <section class="import-bar secondary">
@@ -87,6 +87,7 @@
     <span class="hint" v-if="form.mode === 'branch' && form.spec_mode === 'per_commit' && form.commit_sha">单卡：已按所选 commit 全文填入（仅标题则留空）；批量仍按每卡各自 message</span>
     <span class="hint" v-else-if="form.mode === 'branch' && form.spec_mode === 'per_commit'">选一个 commit 会填入该条全文；批量导入则每张卡用各自 message</span>
     <span class="hint" v-else-if="form.mode === 'branch' && form.commit_sha">单卡：parent…所选 SHA；批量：所选 SHA 之后 → 分支 tip（不含起点）</span>
+    <span class="hint" v-else-if="form.mode === 'branch' && sameRef">只有一条线：Commit 列出该分支历史；不选则审最新一次，选则审那一次。批量请用功能分支。</span>
     <span class="hint" v-else-if="form.mode === 'branch'">单卡：Base…分支合计 diff（merge-base）；批量：范围内每个 commit 一卡并限流并行 Run</span>
   </section>
 
@@ -230,6 +231,12 @@
         <template v-if="hasBriefing()">
           <h3>审阅简报 <span class="trust mech">机械</span>/<span class="trust human">须人工判断</span></h3>
           <div class="artifact briefing">
+            <p
+              v-if="artifactFields('attention_packet').llm_error"
+              class="error"
+            >
+              注意力包 LLM 失败，已用机械扫描继续：{{ artifactFields('attention_packet').llm_error }}
+            </p>
             <div v-if="readGuide() && (readGuide().read_order || []).length">
               <div class="artifact-kind sub">怎么读</div>
               <ol class="read-order">
@@ -594,9 +601,9 @@
                   </li>
                 </ul>
               </div>
-              <details v-if="hasMore('attention_packet', ['attention_summary','failure_story','risk_tier','merge_gate','merge_gate_zh','critical_path','critical_path_anchors','path_coverage','trust','human_must_judge','author_quiz','omitted_files'])" class="file-toggle">
+              <details v-if="hasMore('attention_packet', ['attention_summary','failure_story','risk_tier','merge_gate','merge_gate_zh','critical_path','critical_path_anchors','path_coverage','trust','human_must_judge','author_quiz','omitted_files','llm_error'])" class="file-toggle">
                 <summary>原始 JSON</summary>
-                <pre class="mono small">{{ pretty(artifactOther('attention_packet', ['attention_summary','failure_story','risk_tier','merge_gate','merge_gate_zh','critical_path','critical_path_anchors','path_coverage','trust','human_must_judge','author_quiz','omitted_files'])) }}</pre>
+                <pre class="mono small">{{ pretty(artifactOther('attention_packet', ['attention_summary','failure_story','risk_tier','merge_gate','merge_gate_zh','critical_path','critical_path_anchors','path_coverage','trust','human_must_judge','author_quiz','omitted_files','llm_error'])) }}</pre>
               </details>
             </div>
           </details>
@@ -769,6 +776,6 @@
     </div>
   </aside>
 </div>
-<script src="/static/app.js?v=ide-1"></script>
+<script src="/static/app.js?v=l4-fallback-1"></script>
 </body>
 </html>

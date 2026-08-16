@@ -172,6 +172,39 @@ def test_packet_drops_invalid_hunk_anchors():
     assert packet["critical_path_anchors"][1].get("hunk_id") != "H99"
 
 
+def test_packet_llm_failure_still_advances(orch: Orchestrator, tmp_path: Path):
+    class BoomPacketLlm:
+        def complete_json(self, system: str, user: str) -> dict:
+            if "Human Attention Packet" in system:
+                raise TimeoutError("timed out")
+            return FakeLlm().complete_json(system, user)
+
+    orch.llm = BoomPacketLlm()  # type: ignore[assignment]
+    repo = tmp_path / "sec2"
+    repo.mkdir()
+    _git(repo, "init")
+    _git(repo, "config", "user.email", "t@e.com")
+    _git(repo, "config", "user.name", "T")
+    auth = repo / "src" / "auth"
+    auth.mkdir(parents=True)
+    (auth / "login.py").write_text("def login():\n    return True\n", encoding="utf-8")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "init")
+    _git(repo, "branch", "-M", "main")
+    (auth / "login.py").write_text(
+        "def login(user):\n    return user == 'admin'\n", encoding="utf-8"
+    )
+
+    card = orch.import_card(repo_path=str(repo), mode="dirty")
+    card = orch.run_until_pause(card["id"])
+    assert card["status"] == "waiting_human"
+    packet = orch.repo.latest_artifact(card["id"], "attention_packet")
+    assert packet is not None
+    assert "timed out" in (packet["payload"].get("llm_error") or "")
+    assert packet["payload"]["critical_path"]
+    assert packet["payload"]["merge_gate"] == "needs_human_review"
+
+
 def test_failure_story_kept_when_file_named():
     from layered_review_agent.git_source.hunks import parse_hunks
 

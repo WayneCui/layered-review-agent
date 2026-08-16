@@ -187,6 +187,7 @@ class Orchestrator:
             head_ref=head_ref,
             limit=limit,
             reverse=True,
+            history_if_same=False,
         )
         if not commits:
             return []

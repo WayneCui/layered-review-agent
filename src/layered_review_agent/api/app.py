@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
+import logging
 from pathlib import Path
 from typing import Any
 import threading
@@ -20,15 +21,19 @@ from layered_review_agent.git_source import (
     GitSourceError,
     commit_message_payload,
     commit_parent,
+    default_base_ref,
     list_branches,
     list_commits,
     repo_identity,
     resolve_repo,
+    same_revision,
     spec_from_commit_message,
 )
 from layered_review_agent.orchestrator import Orchestrator
 from layered_review_agent.pipeline.board_patterns import aggregate_batch_patterns
 from layered_review_agent.state.machine import BOARD_COLUMNS, COLUMN_LABELS
+
+_LOG = logging.getLogger(__name__)
 
 
 class ImportBody(BaseModel):
@@ -191,12 +196,19 @@ def create_app(config: AgentConfig | None = None) -> FastAPI:
         limit: int = 100,
     ) -> dict[str, Any]:
         try:
+            repo = resolve_repo(repo_path)
+            base = base_ref or default_base_ref(repo)
+            head = head_ref or "HEAD"
             commits = list_commits(
-                repo_path, base_ref=base_ref, head_ref=head_ref, limit=limit
+                repo_path, base_ref=base, head_ref=head, limit=limit
             )
+            same = same_revision(repo, base, head)
         except GitSourceError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
-        return {"commits": [c.to_dict() for c in commits]}
+        return {
+            "commits": [c.to_dict() for c in commits],
+            "same_ref": same,
+        }
 
     @app.get("/api/git/commit-message")
     def git_commit_message(repo_path: str, sha: str) -> dict[str, Any]:
@@ -219,6 +231,15 @@ def create_app(config: AgentConfig | None = None) -> FastAPI:
                     criteria = spec_from_commit_message(
                         body.repo_path, body.commit_sha
                     )
+            elif body.mode == "branch" and not body.commit_sha:
+                # Only one line (main…main): empty merge-base diff.
+                # Review the tip commit instead of failing the gate.
+                repo = resolve_repo(body.repo_path)
+                base = base_ref or default_base_ref(repo)
+                head = head_ref or "HEAD"
+                if same_revision(repo, base, head):
+                    head_ref = head
+                    base_ref = commit_parent(body.repo_path, head)
             card = orch.import_card(
                 repo_path=body.repo_path,
                 mode=body.mode,
@@ -397,6 +418,7 @@ def create_app(config: AgentConfig | None = None) -> FastAPI:
         try:
             card = orch.run_until_pause(card_id)
         except Exception as exc:  # noqa: BLE001 — surface pipeline errors
+            _LOG.exception("run failed for %s", card_id)
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         return {
             "card": card,

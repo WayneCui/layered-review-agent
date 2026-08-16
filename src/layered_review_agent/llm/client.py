@@ -139,7 +139,7 @@ class FakeLlm:
 
 
 class OpenAiCompatibleLlm:
-    def __init__(self, cfg: LlmConfig, *, timeout: float = 60.0) -> None:
+    def __init__(self, cfg: LlmConfig, *, timeout: float = 180.0) -> None:
         self.cfg = cfg
         self.timeout = timeout
 
