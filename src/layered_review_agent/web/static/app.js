@@ -14,6 +14,8 @@ createApp({
     const checklist = ref({});
     const recitationTranscript = ref("");
     const specDraft = ref("");
+    const motivationDraft = ref("");
+    const rollbackDraft = ref("");
     const titleDraft = ref("");
     const branches = ref([]);
     const commits = ref([]);
@@ -321,6 +323,8 @@ createApp({
         detail.value = await api(`/api/cards/${id}`);
         checklist.value = detail.value.checklist || {};
         specDraft.value = (detail.value.card && detail.value.card.acceptance_criteria) || "";
+        motivationDraft.value = (detail.value.card && detail.value.card.change_motivation) || "";
+        rollbackDraft.value = (detail.value.card && detail.value.card.rollback_plan) || "";
         titleDraft.value = (detail.value.card && detail.value.card.title) || "";
         const rec = latestArtifact("recitation_notes");
         recitationTranscript.value =
@@ -384,6 +388,66 @@ createApp({
       } finally {
         busy.value = false;
       }
+    }
+
+    function releaseContextUnchanged() {
+      const card = detail.value && detail.value.card;
+      if (!card) return true;
+      return (
+        (motivationDraft.value || "").trim() === (card.change_motivation || "").trim() &&
+        (rollbackDraft.value || "").trim() === (card.rollback_plan || "").trim()
+      );
+    }
+
+    async function saveReleaseContext() {
+      if (!detail.value) return;
+      busy.value = true;
+      error.value = "";
+      try {
+        const id = detail.value.card.id;
+        detail.value = await api(`/api/cards/${id}/release-context`, {
+          method: "POST",
+          body: JSON.stringify({
+            change_motivation: motivationDraft.value,
+            rollback_plan: rollbackDraft.value,
+          }),
+        });
+        motivationDraft.value = (detail.value.card && detail.value.card.change_motivation) || "";
+        rollbackDraft.value = (detail.value.card && detail.value.card.rollback_plan) || "";
+        await refresh();
+      } catch (e) {
+        error.value = String(e.message || e);
+      } finally {
+        busy.value = false;
+      }
+    }
+
+    function canKnowledgeOk(card) {
+      if (!card || card.status !== "l5_knowledge") return false;
+      const tier = card.risk_tier || "R1";
+      const motivation = (card.change_motivation || "").trim();
+      const rollback = (card.rollback_plan || "").trim();
+      if (["R2", "R3"].includes(tier) && !motivation) return false;
+      if (["R1", "R2", "R3"].includes(tier) && !rollback) return false;
+      return true;
+    }
+
+    function knowledgeOkHint(card) {
+      if (!card) return "";
+      const tier = card.risk_tier || "R1";
+      const motivation = (card.change_motivation || "").trim();
+      const rollback = (card.rollback_plan || "").trim();
+      if (["R2", "R3"].includes(tier) && !motivation) {
+        return "R2/R3 须先保存变更动机";
+      }
+      if (["R1", "R2", "R3"].includes(tier) && !rollback) {
+        return "须先保存安全回滚方案";
+      }
+      return "";
+    }
+
+    function userFacingBlast() {
+      return artifactFields("attention_packet").user_facing_blast || null;
     }
 
     async function toggleCheck(section, idx) {
@@ -935,6 +999,8 @@ createApp({
       checklist,
       recitationTranscript,
       specDraft,
+      motivationDraft,
+      rollbackDraft,
       branches,
       commits,
       sameRef,
@@ -1001,6 +1067,11 @@ createApp({
       organizeRecitation,
       saveSpec,
       specUnchanged,
+      saveReleaseContext,
+      releaseContextUnchanged,
+      canKnowledgeOk,
+      knowledgeOkHint,
+      userFacingBlast,
       titleDraft,
       titleUnchanged,
       saveTitle,

@@ -39,6 +39,7 @@ from layered_review_agent.pipeline.test_gap import build_test_gaps
 from layered_review_agent.pipeline.volume_hint import build_volume_hint
 from layered_review_agent.pipeline.path_coverage import attach_path_coverage
 from layered_review_agent.pipeline.recitation import organize_recitation
+from layered_review_agent.pipeline.release_context import validate_for_knowledge_ok
 from layered_review_agent.pipeline.repo_rules import RepoRules, load_repo_rules
 from layered_review_agent.pipeline.risk import classify_risk
 from layered_review_agent.pipeline.code_view import build_code_view
@@ -99,6 +100,8 @@ class Orchestrator:
         base_ref: str | None = None,
         head_ref: str = "HEAD",
         acceptance_criteria: str = "",
+        change_motivation: str = "",
+        rollback_plan: str = "",
         title: str | None = None,
         batch_id: str = "",
     ) -> dict[str, Any]:
@@ -124,6 +127,8 @@ class Orchestrator:
                 mode=diff.mode,
                 title=_card_title(title, diff),
                 acceptance_criteria=acceptance_criteria,
+                change_motivation=(change_motivation or "").strip(),
+                rollback_plan=(rollback_plan or "").strip(),
                 batch_id=batch_id,
                 loc_stats=diff.to_stats(),
                 status=st.INBOX,
@@ -322,6 +327,25 @@ class Orchestrator:
                 note += " (misaligned)"
             self.repo.log_event(card_id, "intent_rerun", note)
         return self.repo.get_card(card_id)  # type: ignore[return-value]
+
+    def update_release_context(
+        self,
+        card_id: str,
+        *,
+        change_motivation: str = "",
+        rollback_plan: str = "",
+    ) -> dict[str, Any]:
+        """Persist human why/rollback fields. Does not advance status."""
+        card = self.repo.get_card(card_id)
+        if card is None:
+            raise KeyError(card_id)
+        card = self.repo.update_fields(
+            card_id,
+            change_motivation=(change_motivation or "").strip(),
+            rollback_plan=(rollback_plan or "").strip(),
+        )
+        self.repo.log_event(card_id, "release_context_updated", "release context saved")
+        return card
 
     def run_until_pause(self, card_id: str) -> dict[str, Any]:
         """Auto-advance until Waiting Human / L5 / Done / Blocked / needs advance."""
@@ -670,6 +694,7 @@ class Orchestrator:
         if action == "knowledge_ok":
             if status != st.L5_KNOWLEDGE:
                 raise ValueError(f"knowledge_ok not valid in status {status}")
+            validate_for_knowledge_ok(card)
             decision = record_decision(True, note)
             rec = self.repo.latest_artifact(card_id, "recitation_notes")
             if rec:

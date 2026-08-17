@@ -135,6 +135,7 @@ class FakeLlm:
                 "哪些边界情况有测试覆盖？",
                 "如果合入错误，最可能在哪里爆？",
             ],
+            "user_facing_blast": _fake_user_blast(user),
         }
 
 
@@ -164,6 +165,29 @@ class OpenAiCompatibleLlm:
             data = resp.json()
         content = data["choices"][0]["message"]["content"]
         return _parse_json_content(content)
+
+
+def _fake_user_blast(user: str) -> dict[str, Any]:
+    low = user.lower()
+    if "auth" in low or "login" in low or "payment" in low:
+        return {
+            "summary": "若鉴权或支付路径写错，用户可能无法登录或发生错误扣款。",
+            "change_class": "behavior",
+            "confidence": "high",
+            "surfaces": [
+                {
+                    "name": "用户登录 / 鉴权",
+                    "severity": "high",
+                    "reason": "触及 auth/login 相关路径",
+                }
+            ],
+        }
+    return {
+        "summary": "离线模板：请核对面向用户的关键路径是否受影响。",
+        "change_class": "behavior",
+        "confidence": "low",
+        "surfaces": [],
+    }
 
 
 def _numbered_questions(user: str) -> list[str]:

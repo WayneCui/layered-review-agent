@@ -31,6 +31,8 @@ class CardRepository:
         mode: str,
         title: str,
         acceptance_criteria: str = "",
+        change_motivation: str = "",
+        rollback_plan: str = "",
         batch_id: str = "",
         loc_stats: dict[str, Any] | None = None,
         status: str = "inbox",
@@ -43,9 +45,10 @@ class CardRepository:
                 """
                 INSERT INTO review_card(
                     id, repo_path, repo_name, base_ref, head_ref, mode, title,
-                    status, risk_tier, block_reason, acceptance_criteria, batch_id,
+                    status, risk_tier, block_reason, acceptance_criteria,
+                    change_motivation, rollback_plan, batch_id,
                     loc_stats, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     card_id,
@@ -57,6 +60,8 @@ class CardRepository:
                     title,
                     status,
                     acceptance_criteria,
+                    change_motivation,
+                    rollback_plan,
                     batch_id,
                     stats,
                     now,
@@ -144,6 +149,8 @@ class CardRepository:
             "risk_tier",
             "block_reason",
             "acceptance_criteria",
+            "change_motivation",
+            "rollback_plan",
             "loc_stats",
         }
         fields: list[str] = []
@@ -330,6 +337,12 @@ class CardRepository:
             "risk_tier": row["risk_tier"],
             "block_reason": row["block_reason"],
             "acceptance_criteria": row["acceptance_criteria"],
+            "change_motivation": row["change_motivation"]
+            if "change_motivation" in row.keys()
+            else "",
+            "rollback_plan": row["rollback_plan"]
+            if "rollback_plan" in row.keys()
+            else "",
             "batch_id": row["batch_id"] if "batch_id" in row.keys() else "",
             "loc_stats": json.loads(row["loc_stats"] or "{}"),
             "created_at": row["created_at"],

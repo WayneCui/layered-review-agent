@@ -120,6 +120,11 @@ def test_save_recitation_on_l5(orch: Orchestrator, tmp_path: Path):
 
     card = orch.advance(card["id"], "finish_review")
     assert card["status"] == "l5_knowledge"
+    orch.update_release_context(
+        card["id"],
+        change_motivation="login 只允许 admin",
+        rollback_plan="git revert",
+    )
     notes = orch.save_recitation(
         card["id"], "登录改成校验 user 是否等于 admin，没改别的鉴权。"
     )

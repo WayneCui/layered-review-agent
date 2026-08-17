@@ -72,6 +72,7 @@ def test_auth_change_waits_for_human(orch: Orchestrator, tmp_path: Path):
     assert any(m.get("hunk_id") for m in (seq.get("messages") or []))
     packet = next(a["payload"] for a in arts if a["kind"] == "attention_packet")
     assert packet["critical_path"]
+    assert packet.get("user_facing_blast", {}).get("summary")
     assert len(packet["critical_path_anchors"]) == len(packet["critical_path"])
     assert any(a.get("hunk_id") for a in packet["critical_path_anchors"])
     assert "path_coverage" in packet
@@ -82,6 +83,11 @@ def test_auth_change_waits_for_human(orch: Orchestrator, tmp_path: Path):
 
     card = orch.advance(card["id"], "finish_review")
     assert card["status"] == "l5_knowledge"
+    orch.update_release_context(
+        card["id"],
+        change_motivation="收紧 login 校验，只允许 admin",
+        rollback_plan="revert 本次 commit；无数据迁移",
+    )
     card = orch.advance(card["id"], "knowledge_ok", note="understood")
     assert card["status"] == "done"
 

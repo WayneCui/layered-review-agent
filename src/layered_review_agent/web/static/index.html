@@ -6,7 +6,7 @@
 <title>Layered Review Agent</title>
 <script src="https://unpkg.com/vue@3.5.13/dist/vue.global.prod.js"></script>
 <script src="https://unpkg.com/mermaid@11.4.1/dist/mermaid.min.js"></script>
-<link rel="stylesheet" href="/static/styles.css?v=volume-hint-1">
+<link rel="stylesheet" href="/static/styles.css?v=blast-rollback-1">
 </head>
 <body>
 <div id="app">
@@ -158,7 +158,8 @@
               v-if="card.status === 'l5_knowledge'"
               class="btn sm"
               @click="advance(card.id, 'knowledge_ok')"
-              :disabled="busy"
+              :disabled="busy || !canKnowledgeOk(card)"
+              :title="knowledgeOkHint(card)"
             >审阅者已确认</button>
             <button
               v-if="card.status === 'l5_knowledge'"
@@ -326,6 +327,26 @@
                 <li v-for="(g, i) in testGapMisses()" :key="'tg'+i">
                   <span class="pill bad">{{ g.status_zh || g.status }}</span>
                   {{ g.symbol }}
+                </li>
+              </ul>
+            </div>
+            <div v-if="userFacingBlast() && userFacingBlast().summary">
+              <div class="artifact-kind sub">
+                用户面爆炸半径
+                <span class="trust" :class="userFacingBlast().source === 'mechanical' ? 'mech' : 'llm'">
+                  {{ userFacingBlast().source === 'mechanical' ? '机械' : 'LLM推断' }}
+                </span>
+              </div>
+              <p class="summary-line">{{ userFacingBlast().summary }}</p>
+              <p class="muted" v-if="userFacingBlast().change_class_zh">
+                变更类型：{{ userFacingBlast().change_class_zh }}
+                · 置信 {{ userFacingBlast().confidence || '—' }}
+              </p>
+              <ul class="reason-list" v-if="(userFacingBlast().surfaces || []).length">
+                <li v-for="(s, i) in userFacingBlast().surfaces" :key="'uf'+i">
+                  <span class="pill" :class="s.severity === 'high' ? 'bad' : ''">{{ s.severity }}</span>
+                  {{ s.name }}
+                  <span class="muted">{{ s.reason }}</span>
                 </li>
               </ul>
             </div>
@@ -735,6 +756,38 @@
         <!-- Author quiz / L5 -->
         <template v-if="latestArtifact('author_quiz')">
           <h3>L5 知识确认 <span class="trust human">须人工判断</span></h3>
+          <div class="artifact release-context">
+            <p class="muted recitation-hint">
+              以下由使用 Agent 的人填写（勿让 AI 代写）：为什么改、影响范围、如何安全回滚。
+            </p>
+            <label class="stack-label">变更动机（为什么 / 范围）
+              <textarea
+                v-model="motivationDraft"
+                rows="3"
+                placeholder="业务诉求、为什么是现在、可能影响哪些用户功能…"
+                :disabled="detail.card.status !== 'l5_knowledge' && detail.card.status !== 'waiting_human'"
+              ></textarea>
+            </label>
+            <label class="stack-label">安全回滚方案
+              <textarea
+                v-model="rollbackDraft"
+                rows="3"
+                placeholder="如何 revert / 关特性开关 / 必要的数据修复步骤…"
+                :disabled="detail.card.status !== 'l5_knowledge' && detail.card.status !== 'waiting_human'"
+              ></textarea>
+            </label>
+            <div class="recitation-actions">
+              <button
+                type="button"
+                class="btn sm"
+                @click="saveReleaseContext"
+                :disabled="busy || releaseContextUnchanged()"
+              >保存发布上下文</button>
+              <span class="muted" v-if="!canKnowledgeOk(detail.card) && detail.card.status === 'l5_knowledge'">
+                {{ knowledgeOkHint(detail.card) }}
+              </span>
+            </div>
+          </div>
           <div class="artifact">
             <p class="muted">{{ artifactFields('author_quiz').instruction }}</p>
             <ol class="check-list">
@@ -808,6 +861,6 @@
     </div>
   </aside>
 </div>
-<script src="/static/app.js?v=volume-hint-1"></script>
+<script src="/static/app.js?v=blast-rollback-1"></script>
 </body>
 </html>

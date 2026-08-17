@@ -18,6 +18,10 @@ from layered_review_agent.pipeline.intent import IntentResult, select_intent_pat
 from layered_review_agent.pipeline.mech_scan import MechFindings
 from layered_review_agent.pipeline.repo_rules import RepoRules
 from layered_review_agent.pipeline.risk import RiskResult
+from layered_review_agent.pipeline.user_blast import (
+    build_mechanical_user_blast,
+    merge_user_blast,
+)
 
 _LOG = logging.getLogger(__name__)
 _PACKET_PATCH_CAP = 80_000
@@ -27,7 +31,12 @@ SYSTEM = (
     "Reply JSON with keys: critical_path (string array), "
     "critical_path_anchors (array of {text, hunk_id}), "
     "human_must_judge (string array), attention_summary (str), "
-    "author_quiz (string array), failure_story (str). "
+    "author_quiz (string array), failure_story (str), "
+    "user_facing_blast (object with summary str, change_class one of "
+    "behavior|performance|presentation|internal, confidence "
+    "low|medium|high, surfaces array of {name, severity, reason}). "
+    "user_facing_blast answers: if this change is wrong, which "
+    "user-facing capabilities break? Not a line-by-line code review. "
     "critical_path_anchors is parallel to critical_path (same order). "
     "hunk_id MUST be one of the HUNKS ids (H1, H2, …) when HUNKS is "
     "non-empty. Do not invent hunk ids. "
@@ -109,6 +118,7 @@ def build_attention_packet(
             repo_rules=repo_rules,
         )
     gate = _merge_gate(risk)
+    mech_blast = build_mechanical_user_blast(diff, risk, mech)
     steps = [str(s) for s in (raw.get("critical_path") or [])]
     judges = _merge_judges(
         list(raw.get("human_must_judge") or []),
@@ -134,6 +144,9 @@ def build_attention_packet(
         "failure_story": sanitize_failure_story(
             raw.get("failure_story"), diff, hunks
         ),
+        "user_facing_blast": merge_user_blast(
+            raw.get("user_facing_blast"), mech_blast
+        ),
         "author_quiz": list(raw.get("author_quiz") or []),
         "merge_gate": gate,
         "merge_gate_zh": MERGE_GATE_ZH.get(gate, gate),
@@ -157,6 +170,7 @@ def fallback_attention_packet(
     """Mechanical packet so L4 can still advance when the LLM call dies."""
     gate = _merge_gate(risk)
     parsed = hunks if hunks is not None else parse_hunks(diff.patch or "")
+    mech_blast = build_mechanical_user_blast(diff, risk, mech)
     files = list(diff.files or [])[:8]
     steps = [f"阅读 {path}" for path in files] or ["阅读本次净 diff"]
     anchors = backfill_hunk_ids([{"text": step} for step in steps], parsed)
@@ -178,6 +192,7 @@ def fallback_attention_packet(
         "human_must_judge": judges,
         "attention_summary": "注意力包生成失败，已用机械扫描结果继续。请直接读 diff。",
         "failure_story": "",
+        "user_facing_blast": mech_blast.to_dict(),
         "author_quiz": [],
         "merge_gate": gate,
         "merge_gate_zh": MERGE_GATE_ZH.get(gate, gate),

@@ -43,6 +43,8 @@ class ImportBody(BaseModel):
     head_ref: str = "HEAD"
     commit_sha: str | None = None  # set: parent..sha; omit: base...head stacked diff
     acceptance_criteria: str = ""
+    change_motivation: str = ""
+    rollback_plan: str = ""
     spec_mode: str = "shared"  # shared | per_commit
     title: str | None = None
 
@@ -85,6 +87,11 @@ class RecitationBody(BaseModel):
 
 class SpecBody(BaseModel):
     acceptance_criteria: str = ""
+
+
+class ReleaseContextBody(BaseModel):
+    change_motivation: str = ""
+    rollback_plan: str = ""
 
 
 class TitleBody(BaseModel):
@@ -246,6 +253,8 @@ def create_app(config: AgentConfig | None = None) -> FastAPI:
                 base_ref=base_ref,
                 head_ref=head_ref,
                 acceptance_criteria=criteria,
+                change_motivation=body.change_motivation,
+                rollback_plan=body.rollback_plan,
                 title=body.title,
             )
         except GitSourceError as exc:
@@ -402,6 +411,25 @@ def create_app(config: AgentConfig | None = None) -> FastAPI:
             card = orch.update_spec(card_id, body.acceptance_criteria)
         except GitSourceError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except KeyError:
+            raise HTTPException(status_code=404, detail="card not found") from None
+        return {
+            "card": card,
+            "artifacts": repo.list_artifacts(card_id),
+            "events": repo.list_events(card_id),
+            "checklist": repo.get_checklist(card_id),
+        }
+
+    @app.post("/api/cards/{card_id}/release-context")
+    def update_release_context(card_id: str, body: ReleaseContextBody) -> dict[str, Any]:
+        if repo.get_card(card_id) is None:
+            raise HTTPException(status_code=404, detail="card not found")
+        try:
+            card = orch.update_release_context(
+                card_id,
+                change_motivation=body.change_motivation,
+                rollback_plan=body.rollback_plan,
+            )
         except KeyError:
             raise HTTPException(status_code=404, detail="card not found") from None
         return {

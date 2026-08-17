@@ -10,9 +10,9 @@
 | L2 Intent | 验收标准 ↔ 变更意图（LLM 或 FakeLLM） |
 | L3 Risk | R0–R3 路径/关键词分级与路由；Markdown/可见文本走略读，不再自动完成 |
 | L4 Review | 机械扫描 + 仓规摘录 + Human Attention Packet |
-| L5 Knowledge | 作者口述（输入法语音）→ LLM 整理要点 → 复述确认后方可 Done |
+| L5 Knowledge | 作者口述（输入法语音）→ LLM 整理要点 → 复述确认；**须人工填写**变更动机与安全回滚后方可 Done |
 
-R0（锁文件/格式化/生成资源）在 Gate 通过后自动 Done；纯 Markdown 走 R1 略读。R2/R3 进入 Waiting Human 精读。L4 对 R2/R3（以及关键路径 ≥ 3 步的 R1）生成 **diff 范围时序图**（PlantUML + 看板内 Mermaid），不新增看板列。绑定仓库后会机械读取 `AGENTS.md` / `ARCHITECTURE.md` 等仓规，把点名本次路径的条款放进简报。
+R0（锁文件/格式化/生成资源）在 Gate 通过后自动 Done；纯 Markdown 走 R1 略读。R2/R3 进入 Waiting Human 精读。L4 注意力包含 **用户面爆炸半径**（若变更有误会破坏哪些面向用户的功能），不再以 diff 行数衡量风险。L4 对 R2/R3（以及关键路径 ≥ 3 步的 R1）生成 **diff 范围时序图**（PlantUML + 看板内 Mermaid），不新增看板列。绑定仓库后会机械读取 `AGENTS.md` / `ARCHITECTURE.md` 等仓规，把点名本次路径的条款放进简报。
 
 ## 环境
 

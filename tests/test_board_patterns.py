@@ -59,12 +59,14 @@ def test_aggregate_same_batch_repeated_symbol():
 
 
 def test_v5_fresh_schema_has_batch_id(tmp_path: Path):
-    assert SCHEMA_VERSION == 5
+    assert SCHEMA_VERSION == 6
     db = tmp_path / "n.db"
     conn = connect(db)
     init_db(conn)
     cols = {r["name"] for r in conn.execute("PRAGMA table_info(review_card)")}
     assert "batch_id" in cols
+    assert "change_motivation" in cols
+    assert "rollback_plan" in cols
 
 
 def test_migrate_v4_adds_batch_id(tmp_path: Path):
@@ -103,7 +105,9 @@ def test_migrate_v4_adds_batch_id(tmp_path: Path):
     cols = {r["name"] for r in conn.execute("PRAGMA table_info(review_card)")}
     assert "batch_id" in cols
     ver = conn.execute("SELECT MAX(version) AS v FROM schema_migrations").fetchone()["v"]
-    assert ver == 5
+    assert ver == 6
+    assert "change_motivation" in cols
+    assert "rollback_plan" in cols
 
 
 def test_board_api_patterns(tmp_path: Path):
