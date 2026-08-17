@@ -37,3 +37,14 @@ def test_load_config_without_file_keeps_cwd_relative_data() -> None:
     cfg = load_config(None)
     assert cfg.data_dir == Path("data")
     assert cfg.default_repo == ""
+    assert cfg.repo_rule_paths == []
+
+
+def test_repo_rule_extra_paths_from_yaml(tmp_path: Path) -> None:
+    cfg_file = tmp_path / "agent.yaml"
+    cfg_file.write_text(
+        "pipeline:\n  repo_rules:\n    extra_paths:\n      - docs/review.md\n",
+        encoding="utf-8",
+    )
+    cfg = load_config(cfg_file)
+    assert cfg.repo_rule_paths == ["docs/review.md"]

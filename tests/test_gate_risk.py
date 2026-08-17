@@ -63,6 +63,14 @@ def test_risk_r3_auth():
 def test_risk_r0_markdown():
     d = _diff(files=["README.md", "docs/guide.md"])
     r = classify_risk(d)
+    assert r.tier == "R1"
+    assert r.route == "skim"
+    assert "prose_needs_semantic_review" in r.reasons
+
+
+def test_risk_r0_lockfile():
+    d = _diff(files=["yarn.lock", "LICENSE"])
+    r = classify_risk(d)
     assert r.tier == "R0"
     assert r.route == "done"
 

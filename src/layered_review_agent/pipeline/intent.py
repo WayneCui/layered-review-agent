@@ -42,6 +42,8 @@ SYSTEM = (
     "status 只能是 met / unmet / unknown。"
     "summary、gaps、criterion、note 必须全部使用简体中文撰写。"
     "没有验收标准或规格时 needs_spec=true，summary 说明仅依据提交说明做了弱核对。"
+    "若提供「仓库规则摘录」，只核对这些已写出的条款是否被违反，写入 gaps；"
+    "不要发明仓库没有写过的规则。"
     "变更文件列表是完整的。Diff 正文默认是完整 patch。"
     "只有提示「已截断」时才允许说某文件正文未放入；"
     "不要把「摘录里没看到」说成「缺少该文件的 diff」。"
@@ -128,6 +130,7 @@ def run_intent(
     llm: LlmClient,
     *,
     acceptance_criteria: str = "",
+    repo_rules_block: str = "",
 ) -> IntentResult:
     criteria = (acceptance_criteria or "").strip()
     file_list = "\n".join(f"- {f}" for f in diff.files[:80])
@@ -146,6 +149,8 @@ def run_intent(
         f"验收标准 / Agent prompt / 规格：\n{criteria or '（无）'}\n\n"
         f"{label}：\n{patch_text}"
     )
+    if (repo_rules_block or "").strip():
+        user += f"\n\n{repo_rules_block.strip()}"
     if omit_note:
         user += f"\n\n{omit_note}"
     raw = llm.complete_json(SYSTEM, user)

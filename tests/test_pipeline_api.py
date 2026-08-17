@@ -91,19 +91,70 @@ def test_delete_card_removes_row_and_artifacts(orch: Orchestrator, git_repo: Pat
     assert orch.repo.get_checklist(cid) == {}
 
 
-def test_r0_pipeline_auto_done(orch: Orchestrator, git_repo: Path):
-    # dirty README-only change -> R0 after gate
-    card = orch.import_card(repo_path=str(git_repo), mode="dirty")
+def test_r0_pipeline_auto_done(orch: Orchestrator, tmp_path: Path):
+    repo = tmp_path / "locks"
+    repo.mkdir()
+    _git(repo, "init")
+    _git(repo, "config", "user.email", "t@e.com")
+    _git(repo, "config", "user.name", "T")
+    (repo / "yarn.lock").write_text("a\n", encoding="utf-8")
+    _git(repo, "add", "yarn.lock")
+    _git(repo, "commit", "-m", "init")
+    _git(repo, "branch", "-M", "main")
+    (repo / "yarn.lock").write_text("b\n", encoding="utf-8")
+    card = orch.import_card(repo_path=str(repo), mode="dirty")
     card = orch.run_until_pause(card["id"])
     assert card["status"] == "done"
     assert card["risk_tier"] == "R0"
+
+
+def test_prose_markdown_skims_not_auto_done(orch: Orchestrator, git_repo: Path):
+    card = orch.import_card(repo_path=str(git_repo), mode="dirty")
+    card = orch.run_until_pause(card["id"])
+    assert card["status"] == "l5_knowledge"
+    assert card["risk_tier"] == "R1"
+    scope = (orch.repo.latest_artifact(card["id"], "diff_summary") or {}).get(
+        "payload", {}
+    ).get("scope") or {}
+    assert "README.md" in ((scope.get("paths") or {}).get("unstaged") or [])
+
+
+def test_repo_rules_surface_on_intent_and_packet(orch: Orchestrator, tmp_path: Path):
+    repo = tmp_path / "ruled"
+    repo.mkdir()
+    _git(repo, "init")
+    _git(repo, "config", "user.email", "t@e.com")
+    _git(repo, "config", "user.name", "T")
+    (repo / "AGENTS.md").write_text(
+        "# 约定\n\n- widget.py 必须保留公开函数签名。\n",
+        encoding="utf-8",
+    )
+    src = repo / "src"
+    src.mkdir()
+    (src / "widget.py").write_text("def run():\n    return 1\n", encoding="utf-8")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "init")
+    _git(repo, "branch", "-M", "main")
+    (src / "widget.py").write_text("def run():\n    return 2\n", encoding="utf-8")
+    card = orch.import_card(repo_path=str(repo), mode="dirty")
+    card = orch.run_until_pause(card["id"])
+    intent = (orch.repo.latest_artifact(card["id"], "intent_report") or {}).get(
+        "payload", {}
+    )
+    rules = intent.get("repo_rules") or {}
+    assert any(s.get("path") == "AGENTS.md" for s in (rules.get("sources") or []))
+    assert any("widget.py" in (c.get("text") or "") for c in (rules.get("clauses") or []))
+    packet = (orch.repo.latest_artifact(card["id"], "attention_packet") or {}).get(
+        "payload", {}
+    )
+    assert packet.get("repo_rules", {}).get("clauses")
 
 
 def test_run_from_blocked_reopens(orch: Orchestrator, git_repo: Path):
     card = orch.import_card(repo_path=str(git_repo), mode="dirty")
     orch.block(card["id"], "ci_cheat:remove_assert")
     card = orch.run_until_pause(card["id"])
-    assert card["status"] == "done"
+    assert card["status"] == "l5_knowledge"
     assert not card.get("block_reason")
 
 
@@ -186,7 +237,7 @@ def test_update_spec_reruns_intent_keeps_status(tmp_path: Path, git_repo: Path):
     )
     card_id = r.json()["id"]
     r = client.post(f"/api/cards/{card_id}/run")
-    assert r.json()["card"]["status"] == "done"
+    assert r.json()["card"]["status"] == "l5_knowledge"
     before = [
         a for a in r.json()["artifacts"] if a["kind"] == "intent_report"
     ]
@@ -199,7 +250,7 @@ def test_update_spec_reruns_intent_keeps_status(tmp_path: Path, git_repo: Path):
     )
     assert r.status_code == 200
     body = r.json()
-    assert body["card"]["status"] == "done"
+    assert body["card"]["status"] == "l5_knowledge"
     assert body["card"]["acceptance_criteria"] == "README 必须保留一级标题"
     intents = [a for a in body["artifacts"] if a["kind"] == "intent_report"]
     assert len(intents) == len(before) + 1
@@ -228,7 +279,7 @@ def test_api_board_and_import(tmp_path: Path, git_repo: Path):
 
     r = client.post(f"/api/cards/{card_id}/run")
     assert r.status_code == 200
-    assert r.json()["card"]["status"] == "done"
+    assert r.json()["card"]["status"] == "l5_knowledge"
 
     r = client.post(
         f"/api/cards/{card_id}/checklist",

@@ -35,6 +35,7 @@ class AgentConfig:
     plantuml_render: bool = True
     llm: LlmConfig = field(default_factory=LlmConfig)
     default_repo: str = ""
+    repo_rule_paths: list[str] = field(default_factory=list)
 
     def resolved_db_path(self) -> Path:
         if self.db_path is not None:
@@ -127,6 +128,12 @@ def load_config(path: Path | None = None) -> AgentConfig:
     server = raw.get("server") or {}
     gate = raw.get("gate") or {}
     pipeline = raw.get("pipeline") or {}
+    repo_rules = pipeline.get("repo_rules") or {}
+    extra_rule_paths = [
+        str(p).strip()
+        for p in (repo_rules.get("extra_paths") or [])
+        if str(p).strip()
+    ]
     llm_raw = raw.get("llm") or {}
 
     llm = LlmConfig(
@@ -151,4 +158,5 @@ def load_config(path: Path | None = None) -> AgentConfig:
         code_view=bool(pipeline.get("code_view", True)),
         plantuml_render=bool(pipeline.get("plantuml_render", True)),
         llm=llm,
+        repo_rule_paths=extra_rule_paths,
     )

@@ -16,6 +16,7 @@ from layered_review_agent.git_source.hunks import (
 from layered_review_agent.llm.client import LlmClient
 from layered_review_agent.pipeline.intent import IntentResult, select_intent_patch
 from layered_review_agent.pipeline.mech_scan import MechFindings
+from layered_review_agent.pipeline.repo_rules import RepoRules
 from layered_review_agent.pipeline.risk import RiskResult
 
 _LOG = logging.getLogger(__name__)
@@ -65,6 +66,7 @@ def build_attention_packet(
     mech: MechFindings,
     acceptance_criteria: str = "",
     gate_warnings: list[str] | None = None,
+    repo_rules: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     hunks = parse_hunks(diff.patch or "")
     allowed_hunks = {h.hunk_id for h in hunks}
@@ -87,6 +89,10 @@ def build_attention_packet(
     )
     if omitted:
         user += "\n\n未放入 Diff 的文件：" + "、".join(omitted) + "。不要写成「变更中不存在」。"
+    rules = RepoRules.from_dict(repo_rules)
+    block = rules.prompt_block()
+    if block:
+        user += "\n\n" + block
     try:
         raw = llm.complete_json(SYSTEM, user)
     except Exception as exc:  # noqa: BLE001 — packet LLM must not stick the card in L4
@@ -100,19 +106,22 @@ def build_attention_packet(
             gate_warnings=gate_warnings,
             error=str(exc),
             hunks=hunks,
+            repo_rules=repo_rules,
         )
     gate = _merge_gate(risk)
     steps = [str(s) for s in (raw.get("critical_path") or [])]
     judges = _merge_judges(
         list(raw.get("human_must_judge") or []),
         (list(intent.gaps) if intent and not intent.aligned else [])
-        + list(gate_warnings or []),
+        + list(gate_warnings or [])
+        + rules.judge_items(),
     )
     packet = {
         "intent_alignment": intent.to_dict() if intent else None,
         "risk_tier": risk.tier,
         "risk_reasons": risk.reasons,
         "mech_findings": mech.to_dict(),
+        "repo_rules": rules.to_dict(),
         "critical_path": steps,
         "critical_path_anchors": backfill_hunk_ids(
             _path_anchors(
@@ -143,6 +152,7 @@ def fallback_attention_packet(
     gate_warnings: list[str] | None,
     error: str,
     hunks: list[Any] | None = None,
+    repo_rules: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Mechanical packet so L4 can still advance when the LLM call dies."""
     gate = _merge_gate(risk)
@@ -150,16 +160,19 @@ def fallback_attention_packet(
     files = list(diff.files or [])[:8]
     steps = [f"阅读 {path}" for path in files] or ["阅读本次净 diff"]
     anchors = backfill_hunk_ids([{"text": step} for step in steps], parsed)
+    rules = RepoRules.from_dict(repo_rules)
     judges = _merge_judges(
         ["注意力包 LLM 失败，请按读序直接精读 diff。"],
         (list(intent.gaps) if intent and not intent.aligned else [])
-        + list(gate_warnings or []),
+        + list(gate_warnings or [])
+        + rules.judge_items(),
     )
     return {
         "intent_alignment": intent.to_dict() if intent else None,
         "risk_tier": risk.tier,
         "risk_reasons": risk.reasons,
         "mech_findings": mech.to_dict(),
+        "repo_rules": rules.to_dict(),
         "critical_path": steps,
         "critical_path_anchors": anchors,
         "human_must_judge": judges,

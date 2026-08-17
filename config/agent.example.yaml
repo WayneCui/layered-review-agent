@@ -12,6 +12,10 @@ pipeline:
   run_concurrency: 2
   code_view: true
   plantuml_render: true
+  # Extra standing-rule files in the reviewed repo (optional)
+  # repo_rules:
+  #   extra_paths:
+  #     - docs/review-rules.md
 
 llm:
   enabled: false

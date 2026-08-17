@@ -753,6 +753,12 @@ createApp({
       return artifactFields("mech_findings").locate || null;
     }
 
+    function volumeHint() {
+      const v = artifactFields("mech_findings").volume;
+      if (!v || v.skipped) return null;
+      return v;
+    }
+
     function readGuide() {
       return artifactFields("mech_findings").guide || null;
     }
@@ -773,8 +779,38 @@ createApp({
       return testGapsAll().filter((g) => g && g.status === "miss");
     }
 
-    function volumeHint() {
-      return artifactFields("mech_findings").volume || null;
+    function changeScope() {
+      const fromMech = artifactFields("mech_findings").scope;
+      const fromDiff = artifactFields("diff_summary").scope;
+      const s = fromMech && !fromMech.skipped ? fromMech : fromDiff;
+      return s && !s.skipped ? s : fromDiff || null;
+    }
+
+    function scopeLayers() {
+      const s = changeScope();
+      const paths = (s && s.paths) || {};
+      const labels = {
+        committed: "已提交",
+        staged: "已暂存",
+        unstaged: "未暂存",
+        untracked: "未跟踪",
+      };
+      return ["committed", "staged", "unstaged", "untracked"]
+        .map((key) => ({
+          key,
+          label: labels[key],
+          files: paths[key] || [],
+        }))
+        .filter((row) => row.files.length);
+    }
+
+    function repoRules() {
+      const fromMech = artifactFields("mech_findings").repo_rules;
+      const fromPacket = artifactFields("attention_packet").repo_rules;
+      const fromIntent = artifactFields("intent_report").repo_rules;
+      const raw = fromMech || fromPacket || fromIntent || null;
+      if (!raw || raw.skipped) return raw;
+      return raw;
     }
 
     function judgeItems() {
@@ -797,10 +833,12 @@ createApp({
     }
 
     function hasBriefing() {
+      const scope = artifactFields("diff_summary").scope;
       return Boolean(
         latestArtifact("mech_findings") ||
           latestArtifact("attention_packet") ||
-          latestArtifact("intent_report")
+          latestArtifact("intent_report") ||
+          (scope && !scope.skipped)
       );
     }
 
@@ -934,6 +972,9 @@ createApp({
       testGapsAll,
       testGapMisses,
       volumeHint,
+      changeScope,
+      scopeLayers,
+      repoRules,
       judgeItems,
       omittedFiles,
       hasBriefing,

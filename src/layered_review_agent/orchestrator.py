@@ -19,6 +19,7 @@ from layered_review_agent.git_source.diff import (
     resolve_ref,
     suggest_auto_import,
 )
+from layered_review_agent.git_source.scope import collect_change_scope
 from layered_review_agent.git_source.hunks import hunk_locations
 from layered_review_agent.git_source.refs import (
     commit_parent,
@@ -38,6 +39,7 @@ from layered_review_agent.pipeline.test_gap import build_test_gaps
 from layered_review_agent.pipeline.volume_hint import build_volume_hint
 from layered_review_agent.pipeline.path_coverage import attach_path_coverage
 from layered_review_agent.pipeline.recitation import organize_recitation
+from layered_review_agent.pipeline.repo_rules import RepoRules, load_repo_rules
 from layered_review_agent.pipeline.risk import classify_risk
 from layered_review_agent.pipeline.code_view import build_code_view
 from layered_review_agent.state import machine as st
@@ -103,6 +105,16 @@ class Orchestrator:
         diff = collect_diff(
             repo_path, mode=mode, base_ref=base_ref, head_ref=head_ref
         )
+        try:
+            scope = collect_change_scope(
+                repo_path, mode=mode, base_ref=base_ref, head_ref=head_ref
+            ).to_dict()
+        except Exception as exc:  # noqa: BLE001
+            scope = {
+                "skipped": True,
+                "reason": "scope_failed",
+                "error": str(exc)[:200],
+            }
         with self._lock:
             card = self.repo.create_card(
                 repo_path=str(diff.repo_path),
@@ -127,6 +139,7 @@ class Orchestrator:
                     "commit_subject": diff.commit_subject,
                     "patch_preview": (diff.patch or "")[:4000],
                     "hunks": hunk_locations(diff.patch or ""),
+                    "scope": scope,
                 },
             )
         return card
@@ -294,8 +307,14 @@ class Orchestrator:
         if had_intent:
             assert self.llm is not None
             assert diff is not None
-            intent = run_intent(diff, self.llm, acceptance_criteria=text)
-            self.repo.add_artifact(card_id, "intent_report", intent.to_dict())
+            rules = self._repo_rules(diff)
+            intent = run_intent(
+                diff, self.llm, acceptance_criteria=text,
+                repo_rules_block=rules.prompt_block(),
+            )
+            payload = intent.to_dict()
+            payload["repo_rules"] = rules.to_dict()
+            self.repo.add_artifact(card_id, "intent_report", payload)
             note = "intent rerun"
             if intent.needs_spec:
                 note += " (needs_spec)"
@@ -343,6 +362,7 @@ class Orchestrator:
             "gate": result.to_dict(),
             "patch_preview": (diff.patch or "")[:2000],
             "hunks": hunk_locations(diff.patch or ""),
+            "scope": self._change_scope(card),
         })
         if not result.ok:
             self.repo.transition(
@@ -357,12 +377,16 @@ class Orchestrator:
     def _step_intent(self, card: dict[str, Any]) -> None:
         assert self.llm is not None
         diff = self._load_diff(card)
+        rules = self._repo_rules(diff)
         intent = run_intent(
             diff,
             self.llm,
             acceptance_criteria=card.get("acceptance_criteria") or "",
+            repo_rules_block=rules.prompt_block(),
         )
-        self.repo.add_artifact(card["id"], "intent_report", intent.to_dict())
+        payload = intent.to_dict()
+        payload["repo_rules"] = rules.to_dict()
+        self.repo.add_artifact(card["id"], "intent_report", payload)
         # unmet → human_must_judge later; do not Block on LLM alignment alone
         note = "intent ok"
         if not intent.aligned:
@@ -385,7 +409,7 @@ class Orchestrator:
                 "mech_findings": mech.to_dict(),
                 "critical_path": ["R0 自动放行：确认 CI 已通过即可"],
                 "human_must_judge": self._gate_warning_texts(card),
-                "attention_summary": "R0——格式化 / 文档 / 锁文件类变更；闸门通过后自动完成。",
+                "attention_summary": "R0——锁文件 / 格式化 / 生成资源类变更；闸门通过后自动完成。",
                 "author_quiz": [],
                 "merge_gate": "auto_done",
                 "merge_gate_zh": "自动完成",
@@ -437,6 +461,9 @@ class Orchestrator:
             )
 
         mech = self._store_mech(card, diff)
+        rules_payload = (self.repo.latest_artifact(card["id"], "mech_findings") or {}).get(
+            "payload", {}
+        ).get("repo_rules")
         packet = build_attention_packet(
             diff,
             self.llm,
@@ -445,6 +472,7 @@ class Orchestrator:
             mech=mech,
             acceptance_criteria=card.get("acceptance_criteria") or "",
             gate_warnings=self._gate_warning_texts(card),
+            repo_rules=rules_payload,
         )
         # Union omitted paths for briefing "请人工扫"
         omitted = list(packet.get("omitted_files") or [])
@@ -537,8 +565,37 @@ class Orchestrator:
         payload["volume"] = self._safe_extra(
             lambda: build_volume_hint(diff).to_dict()
         )
+        payload["repo_rules"] = self._safe_extra(
+            lambda: self._repo_rules(diff).to_dict()
+        )
+        payload["scope"] = self._change_scope(card)
         self.repo.add_artifact(card["id"], "mech_findings", payload)
         return mech
+
+    def _change_scope(self, card: dict[str, Any]) -> dict[str, Any]:
+        try:
+            return collect_change_scope(
+                card["repo_path"],
+                mode=card["mode"],
+                base_ref=card["base_ref"] if card["mode"] == "branch" else None,
+                head_ref=card["head_ref"] if card["mode"] == "branch" else "HEAD",
+            ).to_dict()
+        except Exception as exc:  # noqa: BLE001 — never block import/run
+            return {
+                "skipped": True,
+                "reason": "scope_failed",
+                "error": str(exc)[:200],
+            }
+
+    def _repo_rules(self, diff: DiffSummary) -> RepoRules:
+        try:
+            return load_repo_rules(
+                diff, extra_paths=self.config.repo_rule_paths
+            )
+        except Exception as exc:  # noqa: BLE001
+            return RepoRules(
+                skipped=True, reason="load_failed", error=str(exc)[:200]
+            )
 
     @staticmethod
     def _safe_extra(build: Callable[[], dict[str, Any]]) -> dict[str, Any]:

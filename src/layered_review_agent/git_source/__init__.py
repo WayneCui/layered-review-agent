@@ -29,14 +29,17 @@ from layered_review_agent.git_source.refs import (
     same_revision,
     spec_from_commit_message,
 )
+from layered_review_agent.git_source.scope import ChangeScope, collect_change_scope
 
 __all__ = [
     "CommitInfo",
+    "ChangeScope",
     "DiffHunk",
     "DiffSummary",
     "GitSourceError",
     "backfill_hunk_ids",
     "coerce_hunk_id",
+    "collect_change_scope",
     "collect_diff",
     "commit_message_payload",
     "commit_parent",
