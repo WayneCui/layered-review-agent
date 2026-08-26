@@ -1,7 +1,8 @@
-"""Mechanical theme split hint when a branch diff is too large to review at once."""
+"""Split-card hints by independently verifiable logical steps, not LOC."""
 
 from __future__ import annotations
 
+import re
 from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -9,11 +10,41 @@ from typing import Any
 
 from layered_review_agent.git_source.diff import DiffSummary
 
-# Soft thresholds — hint only, never blocks.
-_LOC_HINT = 800
-_PATCH_HINT = 80_000
-_MAX_GROUPS = 4
-_MIN_GROUP = 2
+_TEST_PATH = re.compile(
+    r"(^|/)(tests?|__tests__|spec)(/|$)|_test\.\w+$|\.spec\.\w+$|\.test\.\w+$",
+    re.I,
+)
+_DATA = re.compile(r"(migration|migrate|schema|/db/|\.sql$)", re.I)
+_CONTRACT = re.compile(
+    r"(openapi|swagger|\.proto$|public.?api|/api/|graphql)", re.I
+)
+_BEHAVIOR = re.compile(
+    r"(auth|login|oauth|permission|payment|billing|webhook|rbac)", re.I
+)
+_PRESENTATION = re.compile(
+    r"(\.(tsx|jsx|vue|css|scss|html)$|/ui/|/components/|frontend/)", re.I
+)
+
+_THEME_ZH = {
+    "data": "数据层（迁移/持久化）",
+    "contract": "契约层（API/schema）",
+    "behavior": "业务行为（鉴权/支付等）",
+    "presentation": "界面展示",
+    "internal": "内部实现",
+}
+
+_HINTS = {
+    "data": "可另开一张卡：仅验证数据层可回滚（迁移/默认值/数据修复），不要按行数再切。",
+    "contract": "可另开一张卡：仅验证对外契约与兼容策略，单独做契约测试。",
+    "behavior": "可另开一张卡：仅验证业务行为变更与失败路径，不要与 UI 混在同一张。",
+    "presentation": "可另开一张卡：仅验证界面/文案展示，flag 关时行为不变。",
+    "internal": "可另开一张卡：仅验证内部重构/工具变更，与数据/契约步骤分开。",
+}
+
+_SPLIT_NOTES = [
+    "拆卡标准：一个可独立验证的逻辑步骤——本步能否单独验收、爆炸半径是否落在本卡、能否只回滚本卡。",
+    "不要按行数或「尽量小」拆；单主题的大 rename 不必拆。",
+]
 
 
 @dataclass
@@ -39,10 +70,10 @@ class VolumeHint:
 def build_volume_hint(
     diff: DiffSummary,
     *,
-    loc_threshold: int = _LOC_HINT,
-    patch_threshold: int = _PATCH_HINT,
+    loc_threshold: int = 800,
+    patch_threshold: int = 80_000,
 ) -> VolumeHint:
-    """Never raises. Suggests directory-clustered re-import scopes."""
+    """Never raises. Suggests logical-step re-import scopes, not LOC splits."""
     try:
         return _build(diff, loc_threshold, patch_threshold)
     except Exception as exc:  # noqa: BLE001
@@ -51,47 +82,70 @@ def build_volume_hint(
 
 def _build(diff: DiffSummary, loc_threshold: int, patch_threshold: int) -> VolumeHint:
     files = [str(p) for p in (diff.files or []) if str(p).strip()]
-    loc = int(diff.effective_loc or 0)
-    patch_len = len(diff.patch or "")
-    if loc < loc_threshold and patch_len < patch_threshold:
-        return VolumeHint(needed=False, notes=["体量未超过提示阈值。"])
     if not files:
         return VolumeHint(skipped=True, reason="no_files")
 
+    loc = int(diff.effective_loc or 0)
+    patch_len = len(diff.patch or "")
     buckets: dict[str, list[str]] = defaultdict(list)
-    for path in files:
-        buckets[_prefix(path)].append(path)
 
-    ranked = sorted(buckets.items(), key=lambda kv: (-len(kv[1]), kv[0]))
+    for path in files:
+        theme = _theme_for_path(path)
+        buckets[theme].append(path)
+
+    themes = [t for t, paths in buckets.items() if paths]
+    if len(themes) < 2:
+        notes = list(_SPLIT_NOTES[:1])
+        notes.append(f"当前为单一逻辑主题（{_THEME_ZH.get(themes[0], themes[0]) if themes else '—'}），不必拆卡。")
+        if loc >= loc_threshold or patch_len >= patch_threshold:
+            notes.append(f"体量大（有效行 {loc}）但主题单一，建议整卡审而非按行数切。")
+        return VolumeHint(needed=False, notes=notes)
+
     groups: list[dict[str, Any]] = []
-    for prefix, paths in ranked:
-        if len(groups) >= _MAX_GROUPS:
-            break
-        if len(paths) < _MIN_GROUP and len(ranked) > 1 and len(groups) > 0:
-            # fold tiny leftovers into last group note
-            continue
+    for theme in sorted(themes, key=_theme_rank):
+        paths = buckets[theme]
         groups.append(
             {
-                "theme": prefix,
-                "theme_zh": f"目录 {prefix}" if prefix != "." else "仓库根目录",
+                "theme": theme,
+                "theme_zh": _THEME_ZH.get(theme, theme),
                 "files": paths[:8],
                 "file_count": len(paths),
-                "hint": f"可另开一张卡，规格里点名这些路径后人工扫：{prefix}",
+                "hint": _HINTS.get(theme, _HINTS["internal"]),
             }
         )
-    notes = [
-        "这不是自动拆 PR，只提示可按主题再导入净 diff。",
-        f"当前有效行 {loc}，patch 约 {patch_len} 字符。",
-    ]
+
+    notes = list(_SPLIT_NOTES)
+    notes.append(
+        f"检测到 {len(themes)} 个可独立验证主题；有效行 {loc}，patch 约 {patch_len} 字符（体量仅供参考）。"
+    )
     return VolumeHint(needed=True, groups=groups, notes=notes)
 
 
-def _prefix(path: str) -> str:
-    p = Path(path.replace("\\", "/"))
-    parts = [x for x in p.parts if x not in (".", "")]
-    if not parts:
-        return "."
-    dirs = parts[:-1]  # drop filename
-    if not dirs:
-        return "."
-    return "/".join(dirs[:2])
+def _theme_for_path(path: str) -> str:
+    if _TEST_PATH.search(path):
+        return _theme_for_path(_paired_source(path))
+    if _DATA.search(path):
+        return "data"
+    if _CONTRACT.search(path):
+        return "contract"
+    if _BEHAVIOR.search(path):
+        return "behavior"
+    if _PRESENTATION.search(path):
+        return "presentation"
+    return "internal"
+
+
+def _paired_source(test_path: str) -> str:
+    p = Path(test_path.replace("\\", "/"))
+    name = p.name
+    for suffix in (".test.ts", ".spec.ts", ".test.js", ".spec.js", ".test.py"):
+        if name.endswith(suffix):
+            return str(p.parent.parent / "src" / name[: -len(suffix)] + ".ts")
+    if name.startswith("test_") and name.endswith(".py"):
+        return str(p.parent / name[5:])
+    return test_path
+
+
+def _theme_rank(theme: str) -> int:
+    order = {"data": 0, "contract": 1, "behavior": 2, "presentation": 3, "internal": 4}
+    return order.get(theme, 99)

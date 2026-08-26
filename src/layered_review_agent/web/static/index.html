@@ -6,7 +6,7 @@
 <title>Layered Review Agent</title>
 <script src="https://unpkg.com/vue@3.5.13/dist/vue.global.prod.js"></script>
 <script src="https://unpkg.com/mermaid@11.4.1/dist/mermaid.min.js"></script>
-<link rel="stylesheet" href="/static/styles.css?v=blast-rollback-1">
+<link rel="stylesheet" href="/static/styles.css?v=stack-deps-1">
 </head>
 <body>
 <div id="app">
@@ -83,6 +83,14 @@
           : '可选：粘贴验收标准、生成这段代码的 prompt，或规格摘录'"
       ></textarea>
     </label>
+    <label>基于卡片
+      <select v-model="form.depends_on_card_id">
+        <option value="">无（栈底）</option>
+        <option v-for="c in parentCandidates()" :key="'dep-'+c.id" :value="c.id">
+          {{ c.title }} · {{ parentStatusZh(c) || c.status }}
+        </option>
+      </select>
+    </label>
     <span class="hint" v-if="form.mode === 'branch' && form.spec_mode === 'per_commit' && form.commit_sha">单卡：已按所选 commit 全文填入（仅标题则留空）；批量仍按每卡各自 message</span>
     <span class="hint" v-else-if="form.mode === 'branch' && form.spec_mode === 'per_commit'">选一个 commit 会填入该条全文；批量导入则每张卡用各自 message</span>
     <span class="hint" v-else-if="form.mode === 'branch' && form.commit_sha">单卡：parent…所选 SHA；批量：所选 SHA 之后 → 分支 tip（不含起点）</span>
@@ -136,6 +144,18 @@
           >×</button>
           <div class="card-title">{{ card.title }}</div>
           <div class="card-meta">{{ card.repo_name }} · {{ card.mode }}</div>
+          <div v-if="card.depends_on_card_id && parentCard(card)" class="card-stack muted">
+            基于
+            <button type="button" class="card-jump" @click.stop="openCard(card.depends_on_card_id)">
+              {{ parentCard(card).title }}
+            </button>
+            <span class="chip" :class="{ warn: parentCard(card).status === 'waiting_human' }">
+              {{ parentStatusZh(card) }}
+            </span>
+          </div>
+          <div v-else-if="card.depends_on_card_id" class="card-stack muted">
+            基于 {{ card.depends_on_card_id }}（父卡不可用）
+          </div>
           <div class="card-stats">
             <span>±{{ (card.loc_stats && card.loc_stats.effective_loc) || 0 }}</span>
             <span v-if="card.risk_tier" class="tier">{{ card.risk_tier }}</span>
@@ -253,6 +273,26 @@
                   <span class="muted">{{ row.files.slice(0, 6).join('、') }}</span>
                 </li>
               </ul>
+            </div>
+            <div v-if="stackBrief()">
+              <div class="artifact-kind sub">依赖栈 <span class="trust mech">机械</span></div>
+              <p v-if="stackBrief().missing" class="muted">{{ stackBrief().note }}</p>
+              <template v-else>
+                <p class="summary-line">
+                  基于
+                  <button type="button" class="card-jump" @click.prevent="openCard(stackBrief().parent_id)">
+                    {{ stackBrief().parent_title }}
+                  </button>
+                  · {{ stackBrief().parent_status_zh }}
+                </p>
+                <p v-if="stackBrief().proposition" class="muted">
+                  下层命题：{{ stackBrief().proposition }}
+                </p>
+                <p v-if="stackBrief().user_blast_summary" class="muted">
+                  下层用户面：{{ stackBrief().user_blast_summary }}
+                </p>
+                <p v-if="stackBrief().note" class="muted warn-line">{{ stackBrief().note }}</p>
+              </template>
             </div>
             <div v-if="repoRules() && ((repoRules().clauses || []).length || (repoRules().sources || []).length || (repoRules().notes || []).length)">
               <div class="artifact-kind sub">仓库规则 <span class="trust mech">机械</span></div>
@@ -396,7 +436,7 @@
               </ul>
             </div>
             <div v-if="volumeHint() && volumeHint().needed && (volumeHint().groups || []).length">
-              <div class="artifact-kind sub">体量提示</div>
+              <div class="artifact-kind sub">拆卡建议（逻辑步骤） <span class="trust mech">机械</span></div>
               <ul class="reason-list">
                 <li v-for="(g, i) in volumeHint().groups" :key="'vh'+i">
                   <strong>{{ g.theme_zh || g.theme }}</strong>
@@ -861,6 +901,6 @@
     </div>
   </aside>
 </div>
-<script src="/static/app.js?v=blast-rollback-1"></script>
+<script src="/static/app.js?v=stack-deps-1"></script>
 </body>
 </html>

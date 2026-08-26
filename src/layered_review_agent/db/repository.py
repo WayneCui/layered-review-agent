@@ -34,6 +34,7 @@ class CardRepository:
         change_motivation: str = "",
         rollback_plan: str = "",
         batch_id: str = "",
+        depends_on_card_id: str = "",
         loc_stats: dict[str, Any] | None = None,
         status: str = "inbox",
     ) -> dict[str, Any]:
@@ -47,8 +48,8 @@ class CardRepository:
                     id, repo_path, repo_name, base_ref, head_ref, mode, title,
                     status, risk_tier, block_reason, acceptance_criteria,
                     change_motivation, rollback_plan, batch_id,
-                    loc_stats, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?, ?, ?, ?)
+                    depends_on_card_id, loc_stats, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     card_id,
@@ -63,6 +64,7 @@ class CardRepository:
                     change_motivation,
                     rollback_plan,
                     batch_id,
+                    (depends_on_card_id or "").strip(),
                     stats,
                     now,
                     now,
@@ -73,13 +75,27 @@ class CardRepository:
             return self.get_card(card_id)  # type: ignore[return-value]
 
     def delete_card(self, card_id: str) -> bool:
-        """Hard-delete a card. Children cascade. Returns False if missing."""
+        """Hard-delete a card. Clears child depends_on refs. Returns False if missing."""
         with self._lock:
+            self.clear_depends_on(card_id)
             cur = self.conn.execute(
                 "DELETE FROM review_card WHERE id = ?", (card_id,)
             )
             self.conn.commit()
             return cur.rowcount > 0
+
+    def clear_depends_on(self, parent_id: str) -> None:
+        """Clear depends_on_card_id for cards pointing at parent_id."""
+        with self._lock:
+            self.conn.execute(
+                """
+                UPDATE review_card
+                SET depends_on_card_id = '', updated_at = ?
+                WHERE depends_on_card_id = ?
+                """,
+                (utc_now(), parent_id),
+            )
+            self.conn.commit()
 
     def get_card(self, card_id: str) -> dict[str, Any] | None:
         with self._lock:
@@ -151,6 +167,7 @@ class CardRepository:
             "acceptance_criteria",
             "change_motivation",
             "rollback_plan",
+            "depends_on_card_id",
             "loc_stats",
         }
         fields: list[str] = []
@@ -344,6 +361,9 @@ class CardRepository:
             if "rollback_plan" in row.keys()
             else "",
             "batch_id": row["batch_id"] if "batch_id" in row.keys() else "",
+            "depends_on_card_id": row["depends_on_card_id"]
+            if "depends_on_card_id" in row.keys()
+            else "",
             "loc_stats": json.loads(row["loc_stats"] or "{}"),
             "created_at": row["created_at"],
             "updated_at": row["updated_at"],

@@ -11,6 +11,7 @@ from layered_review_agent.db.schema import (
     MIGRATION_V2,
     MIGRATION_V5,
     MIGRATION_V6,
+    MIGRATION_V7,
     PRAGMAS,
     SCHEMA_VERSION,
 )
@@ -96,6 +97,8 @@ def init_db(conn: sqlite3.Connection) -> None:
                 conn.executescript(MIGRATION_V5)
             elif version == 6:
                 conn.executescript(MIGRATION_V6)
+            elif version == 7:
+                conn.executescript(MIGRATION_V7)
             conn.execute(
                 "INSERT INTO schema_migrations(version, applied_at) VALUES (?, ?)",
                 (version, utc_now()),

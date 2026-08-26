@@ -64,6 +64,9 @@ def test_import_batch_and_parallel_run(tmp_path: Path, feature_repo: Path):
     )
     assert len(cards) == 3
     assert [c["title"] for c in cards] == ["feat: c1", "feat: c2", "feat: c3"]
+    assert cards[0]["depends_on_card_id"] == ""
+    assert cards[1]["depends_on_card_id"] == cards[0]["id"]
+    assert cards[2]["depends_on_card_id"] == cards[1]["id"]
     batch_ids = {c["batch_id"] for c in cards}
     assert len(batch_ids) == 1
     assert cards[0]["batch_id"]

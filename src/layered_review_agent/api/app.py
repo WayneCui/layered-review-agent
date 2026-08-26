@@ -31,6 +31,7 @@ from layered_review_agent.git_source import (
 )
 from layered_review_agent.orchestrator import Orchestrator
 from layered_review_agent.pipeline.board_patterns import aggregate_batch_patterns
+from layered_review_agent.pipeline.card_stack import stack_brief
 from layered_review_agent.state.machine import BOARD_COLUMNS, COLUMN_LABELS
 
 _LOG = logging.getLogger(__name__)
@@ -47,6 +48,7 @@ class ImportBody(BaseModel):
     rollback_plan: str = ""
     spec_mode: str = "shared"  # shared | per_commit
     title: str | None = None
+    depends_on_card_id: str = ""
 
 
 class AdvanceBody(BaseModel):
@@ -92,6 +94,10 @@ class SpecBody(BaseModel):
 class ReleaseContextBody(BaseModel):
     change_motivation: str = ""
     rollback_plan: str = ""
+
+
+class DependsBody(BaseModel):
+    depends_on_card_id: str = ""
 
 
 class TitleBody(BaseModel):
@@ -256,8 +262,11 @@ def create_app(config: AgentConfig | None = None) -> FastAPI:
                 change_motivation=body.change_motivation,
                 rollback_plan=body.rollback_plan,
                 title=body.title,
+                depends_on_card_id=body.depends_on_card_id,
             )
         except GitSourceError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         return card
 
@@ -326,6 +335,7 @@ def create_app(config: AgentConfig | None = None) -> FastAPI:
             "events": repo.list_events(card_id),
             "checklist": repo.get_checklist(card_id),
             "ide": detect_editor(card.get("repo_path") or ""),
+            "stack": stack_brief(card, repo),
         }
 
     @app.post("/api/cards/{card_id}/checklist")
@@ -415,6 +425,24 @@ def create_app(config: AgentConfig | None = None) -> FastAPI:
             raise HTTPException(status_code=404, detail="card not found") from None
         return {
             "card": card,
+            "artifacts": repo.list_artifacts(card_id),
+            "events": repo.list_events(card_id),
+            "checklist": repo.get_checklist(card_id),
+        }
+
+    @app.post("/api/cards/{card_id}/depends-on")
+    def update_depends_on(card_id: str, body: DependsBody) -> dict[str, Any]:
+        if repo.get_card(card_id) is None:
+            raise HTTPException(status_code=404, detail="card not found")
+        try:
+            card = orch.update_depends_on(card_id, body.depends_on_card_id)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except KeyError:
+            raise HTTPException(status_code=404, detail="card not found") from None
+        return {
+            "card": card,
+            "stack": stack_brief(card, repo),
             "artifacts": repo.list_artifacts(card_id),
             "events": repo.list_events(card_id),
             "checklist": repo.get_checklist(card_id),

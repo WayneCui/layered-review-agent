@@ -40,6 +40,7 @@ from layered_review_agent.pipeline.volume_hint import build_volume_hint
 from layered_review_agent.pipeline.path_coverage import attach_path_coverage
 from layered_review_agent.pipeline.recitation import organize_recitation
 from layered_review_agent.pipeline.release_context import validate_for_knowledge_ok
+from layered_review_agent.pipeline.card_stack import stack_brief, validate_link
 from layered_review_agent.pipeline.repo_rules import RepoRules, load_repo_rules
 from layered_review_agent.pipeline.risk import classify_risk
 from layered_review_agent.pipeline.code_view import build_code_view
@@ -104,7 +105,12 @@ class Orchestrator:
         rollback_plan: str = "",
         title: str | None = None,
         batch_id: str = "",
+        depends_on_card_id: str = "",
     ) -> dict[str, Any]:
+        parent_id = (depends_on_card_id or "").strip()
+        parent = self.repo.get_card(parent_id) if parent_id else None
+        if parent_id and parent is None:
+            raise ValueError(f"parent card not found: {parent_id}")
         diff = collect_diff(
             repo_path, mode=mode, base_ref=base_ref, head_ref=head_ref
         )
@@ -130,9 +136,12 @@ class Orchestrator:
                 change_motivation=(change_motivation or "").strip(),
                 rollback_plan=(rollback_plan or "").strip(),
                 batch_id=batch_id,
+                depends_on_card_id=parent_id,
                 loc_stats=diff.to_stats(),
                 status=st.INBOX,
             )
+            if parent_id:
+                validate_link(card, parent, repo=self.repo)
             self.repo.add_artifact(
                 card["id"],
                 "diff_summary",
@@ -212,6 +221,7 @@ class Orchestrator:
         batch_id = new_id()
         shared = (acceptance_criteria or "").strip()
         cards: list[dict[str, Any]] = []
+        prev_id = ""
         for c in commits:
             parent = commit_parent(repo_path, c.sha)
             criteria = (
@@ -227,8 +237,10 @@ class Orchestrator:
                 acceptance_criteria=criteria,
                 title=c.subject,
                 batch_id=batch_id,
+                depends_on_card_id=prev_id,
             )
             cards.append(card)
+            prev_id = card["id"]
         return cards
 
     def run_batch(
@@ -346,6 +358,31 @@ class Orchestrator:
         )
         self.repo.log_event(card_id, "release_context_updated", "release context saved")
         return card
+
+    def update_depends_on(
+        self, card_id: str, depends_on_card_id: str
+    ) -> dict[str, Any]:
+        card = self.repo.get_card(card_id)
+        if card is None:
+            raise KeyError(card_id)
+        parent_id = (depends_on_card_id or "").strip()
+        parent = self.repo.get_card(parent_id) if parent_id else None
+        if parent_id and parent is None:
+            raise ValueError(f"parent card not found: {parent_id}")
+        validate_link(card, parent, repo=self.repo)
+        card = self.repo.update_fields(card_id, depends_on_card_id=parent_id)
+        self.repo.log_event(
+            card_id,
+            "depends_on_updated",
+            parent_id or "cleared",
+        )
+        return card
+
+    def stack_brief(self, card_id: str) -> dict[str, Any] | None:
+        card = self.repo.get_card(card_id)
+        if card is None:
+            raise KeyError(card_id)
+        return stack_brief(card, self.repo)
 
     def run_until_pause(self, card_id: str) -> dict[str, Any]:
         """Auto-advance until Waiting Human / L5 / Done / Blocked / needs advance."""

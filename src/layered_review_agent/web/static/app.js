@@ -30,6 +30,7 @@ createApp({
       acceptance_criteria: "",
       spec_mode: "shared",
       title: "",
+      depends_on_card_id: "",
     });
     let timer = null;
 
@@ -164,6 +165,9 @@ createApp({
           if (form.value.commit_sha) {
             body.commit_sha = form.value.commit_sha;
           }
+        }
+        if (form.value.depends_on_card_id) {
+          body.depends_on_card_id = form.value.depends_on_card_id;
         }
         await api("/api/cards/import", {
           method: "POST",
@@ -444,6 +448,50 @@ createApp({
         return "须先保存安全回滚方案";
       }
       return "";
+    }
+
+    function allCards() {
+      return (columns.value || []).flatMap((col) => col.cards || []);
+    }
+
+    function parentCard(card) {
+      if (!card) return null;
+      const pid = (card.depends_on_card_id || "").trim();
+      if (!pid) return null;
+      return allCards().find((c) => c.id === pid) || null;
+    }
+
+    function parentCandidates() {
+      const repo = (form.value.repo_path || "").trim();
+      if (!repo) return [];
+      return allCards().filter(
+        (c) =>
+          (c.repo_path || "").trim() === repo &&
+          c.status !== "done" &&
+          c.status !== "blocked"
+      );
+    }
+
+    const STATUS_ZH = {
+      inbox: "收件箱",
+      l1_gate: "L1 闸门",
+      l2_intent: "L2 意图",
+      l3_risk: "L3 风险",
+      l4_review: "L4 精读",
+      waiting_human: "待人工",
+      l5_knowledge: "L5 确认",
+      done: "完成",
+      blocked: "已阻断",
+    };
+
+    function parentStatusZh(card) {
+      const p = parentCard(card);
+      if (!p) return "";
+      return STATUS_ZH[p.status] || p.status;
+    }
+
+    function stackBrief() {
+      return (detail.value && detail.value.stack) || null;
     }
 
     function userFacingBlast() {
@@ -1071,6 +1119,10 @@ createApp({
       releaseContextUnchanged,
       canKnowledgeOk,
       knowledgeOkHint,
+      stackBrief,
+      parentCard,
+      parentCandidates,
+      parentStatusZh,
       userFacingBlast,
       titleDraft,
       titleUnchanged,

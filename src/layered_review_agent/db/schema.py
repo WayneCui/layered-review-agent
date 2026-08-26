@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 
 PRAGMAS = (
     "PRAGMA journal_mode=WAL;",
@@ -31,6 +31,7 @@ CREATE TABLE IF NOT EXISTS review_card (
     change_motivation TEXT NOT NULL DEFAULT '',
     rollback_plan TEXT NOT NULL DEFAULT '',
     batch_id TEXT NOT NULL DEFAULT '',
+    depends_on_card_id TEXT NOT NULL DEFAULT '',
     loc_stats TEXT NOT NULL DEFAULT '{}',
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
@@ -43,6 +44,7 @@ CREATE TABLE IF NOT EXISTS review_card (
 
 CREATE INDEX IF NOT EXISTS idx_review_card_status ON review_card(status);
 CREATE INDEX IF NOT EXISTS idx_review_card_batch ON review_card(batch_id);
+CREATE INDEX IF NOT EXISTS idx_review_card_depends ON review_card(depends_on_card_id);
 
 CREATE TABLE IF NOT EXISTS card_artifact (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -104,4 +106,9 @@ CREATE INDEX IF NOT EXISTS idx_review_card_batch ON review_card(batch_id);
 MIGRATION_V6 = """
 ALTER TABLE review_card ADD COLUMN change_motivation TEXT NOT NULL DEFAULT '';
 ALTER TABLE review_card ADD COLUMN rollback_plan TEXT NOT NULL DEFAULT '';
+"""
+
+MIGRATION_V7 = """
+ALTER TABLE review_card ADD COLUMN depends_on_card_id TEXT NOT NULL DEFAULT '';
+CREATE INDEX IF NOT EXISTS idx_review_card_depends ON review_card(depends_on_card_id);
 """

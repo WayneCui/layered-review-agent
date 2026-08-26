@@ -425,3 +425,7 @@ header {
 .recitation-answers > li { margin-bottom: 8px; }
 .recitation-answers ul { margin: 4px 0 0 18px; }
 .recitation-answers .gap { display: block; margin-top: 2px; color: #92400e; font-size: 12px; }
+
+.card-stack { font-size: 12px; padding: 0 8px 4px; }
+.card-stack .chip.warn { background: #fffbeb; color: #92400e; }
+.warn-line { color: #92400e; }
