@@ -304,6 +304,38 @@ def test_isolated_new_class_connected_by_own_refs():
     assert any("无入口可达" in n and "新增类" in n for n in m.notes)
 
 
+def test_isolated_new_class_connected_by_sibling_ref():
+    patch = (
+        "diff --git a/chat/logic/ChatQueryService.java "
+        "b/chat/logic/ChatQueryService.java\n"
+        "--- a/chat/logic/ChatQueryService.java\n"
+        "+++ b/chat/logic/ChatQueryService.java\n"
+        "@@ -50,2 +50,3 @@\n"
+        "+import com.example.catalog.database.service.CatalogLookupService;\n"
+        "+  private CatalogLookupService catalogLookupService;\n"
+        "diff --git a/database/service/CatalogLookupService.java "
+        "b/database/service/CatalogLookupService.java\n"
+        "new file mode 100644\n"
+        "--- /dev/null\n"
+        "+++ b/database/service/CatalogLookupService.java\n"
+        "@@ -0,0 +1,3 @@\n"
+        "+public interface CatalogLookupService {\n"
+        "+}\n"
+    )
+    m = build_change_map(
+        _diff(
+            [
+                "chat/logic/ChatQueryService.java",
+                "database/service/CatalogLookupService.java",
+            ],
+            patch=patch,
+        ),
+        _mech(),
+        entries=[],
+    )
+    assert "ch0 --> ch1" in m.mermaid  # sibling injects the new interface
+
+
 def test_empty_files_skipped():
     m = build_change_map(_diff([]), _mech())
     assert m.skipped

@@ -138,6 +138,8 @@ def _build(
     if isolated:
         sections = _patch_sections(diff.patch or "")
         for f in isolated:
+            for source in _isolated_inbound(f, sections, changed):
+                change_edges.append((source, f))
             intra, deps = _isolated_outbound(f, sections.get(f, ""), changed)
             for target in intra:
                 change_edges.append((f, target))
@@ -147,10 +149,10 @@ def _build(
                     iso_deps.append(name)
         if change_edges or dep_edges:
             notes.append(
-                f"{len(isolated)} 个改动文件无入口可达（多为新增类），按文件内引用连出。"
+                f"{len(isolated)} 个改动文件无入口可达（多为新增类），按改动内引用连接。"
             )
         else:
-            notes.append(f"{len(isolated)} 个改动文件无入口可达，也未发现文件内引用。")
+            notes.append(f"{len(isolated)} 个改动文件无入口可达，也未发现改动内引用。")
     mech_dn_count = len(downstream)
     downstream = downstream + [d for d in iso_deps if d not in downstream]
     mermaid = _to_mermaid(
@@ -396,6 +398,34 @@ def _dep_name(dotted: str) -> str:
     return name
 
 
+def _added_text(section: str) -> str:
+    return "\n".join(l[1:] for l in section.splitlines() if l.startswith("+"))
+
+
+def _section_text(section: str) -> str:
+    """Added + context lines (removed lines dropped)."""
+    out: list[str] = []
+    for line in section.splitlines():
+        if line.startswith("-"):
+            continue
+        out.append(line[1:] if line[:1] in ("+", " ") else line)
+    return "\n".join(out)
+
+
+def _isolated_inbound(
+    path: str, sections: dict[str, str], changed: list[str]
+) -> list[str]:
+    """Sibling changed files whose patch (added or context) uses this type."""
+    stem = Path(path).stem
+    out: list[str] = []
+    for other in changed:
+        if other == path:
+            continue
+        if re.search(rf"\b{re.escape(stem)}\b", _section_text(sections.get(other, ""))):
+            out.append(other)
+    return out
+
+
 def _isolated_outbound(
     path: str, section: str, changed: list[str]
 ) -> tuple[list[str], list[str]]:
@@ -403,7 +433,7 @@ def _isolated_outbound(
 
     Returns (intra-diff targets, external type names) from added lines only.
     """
-    added = "\n".join(l[1:] for l in section.splitlines() if l.startswith("+"))
+    added = _added_text(section)
     if not added.strip():
         return [], []
     self_stem = Path(path).stem
