@@ -159,8 +159,11 @@ class EntryAnchor:
     symbol: str = ""
     type_name: str = ""
     seed: str = ""
+    via: str = ""
+    via_path: str = ""
     methods: list[str] = field(default_factory=list)
     seeds: list[str] = field(default_factory=list)
+    hops: list[dict[str, str]] = field(default_factory=list)
     evidence: str = ""
     in_diff: bool = False
     hunk_id: str = ""
@@ -173,8 +176,11 @@ class EntryAnchor:
             "symbol": self.symbol,
             "type_name": self.type_name,
             "seed": self.seed,
+            "via": self.via,
+            "via_path": self.via_path,
             "methods": list(self.methods),
             "seeds": list(self.seeds),
+            "hops": list(self.hops),
             "evidence": self.evidence,
             "in_diff": self.in_diff,
             "hunk_id": self.hunk_id,
@@ -358,7 +364,7 @@ def _entries(
     added = extract_added_symbols(diff.patch or "")
     extras: list[EntryAnchor] = []
     if repo:
-        mid_seeds: list[tuple[str, str]] = []
+        mid_seeds: list[tuple[str, str, str]] = []
         seen_mid: set[str] = set()
         for sym in added[:_MAX_SEARCH_SYMS]:
             hits = list_matching_files(repo, rf"\b{re.escape(sym)}\s*\(", max_files=8)
@@ -392,9 +398,9 @@ def _entries(
                 if mid_stem.lower() in seen_mid:
                     continue
                 seen_mid.add(mid_stem.lower())
-                mid_seeds.append((mid_stem, seed))
+                mid_seeds.append((mid_stem, seed, mid_path))
 
-        for mid_stem, origin in mid_seeds:
+        for mid_stem, origin, mid_path in mid_seeds:
             hits = list_matching_files(repo, rf"\b{re.escape(mid_stem)}\b", max_files=12)
             for path in hits:
                 extras.extend(
@@ -404,6 +410,8 @@ def _entries(
                         changed,
                         seed=mid_stem,
                         edge_seed=origin,
+                        via=mid_stem,
+                        via_path=mid_path,
                         why=f"经 {mid_stem} 上溯到入口",
                     )
                 )
@@ -461,6 +469,8 @@ def _anchors_for_seed(
     seed: str,
     why: str,
     edge_seed: str = "",
+    via: str = "",
+    via_path: str = "",
 ) -> list[EntryAnchor]:
     if not path or path in changed or is_test_path(path):
         return []
@@ -484,6 +494,8 @@ def _anchors_for_seed(
                     path=path,
                     symbol=method,
                     seed=edge,
+                    via=via,
+                    via_path=via_path,
                     evidence=why,
                     in_diff=False,
                 ),

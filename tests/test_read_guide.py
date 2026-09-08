@@ -290,6 +290,8 @@ def test_two_hop_via_logic_reaches_job(tmp_path: Path):
     assert rows
     assert rows[0].symbol == "handleFeedback"
     assert rows[0].seed == "ICatalogItemService"
+    assert rows[0].via == "NotifyLogic"
+    assert rows[0].via_path.endswith("NotifyLogic.java")
     assert not any("NotifyLogic" in e.path for e in g.entries)
 
 

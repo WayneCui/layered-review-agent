@@ -139,7 +139,7 @@ def test_map_collapses_methods_and_drops_tests():
     assert "ChatController · 4" in m.mermaid
     assert m.mermaid.count("ChatController") == 1
     assert "ChatQueryServiceTest" not in m.changed
-    assert any("无入口直连（中间层）" in n for n in m.notes)
+    assert any("无入口可达" in n for n in m.notes)
     assert "chat/logic/ChatQueryService.java" in m.changed
     assert "ChatQueryServiceTest" not in "".join(m.changed)
 
@@ -170,6 +170,97 @@ def test_entry_edge_follows_seed_not_first_changed(tmp_path: Path):
     assert "CatalogController.detail" in m.mermaid
     assert "en0 --> ch3" in m.mermaid
     assert "en0 --> ch1" not in m.mermaid
+
+
+def test_map_draws_mid_layer():
+    from layered_review_agent.pipeline.read_guide import EntryAnchor
+
+    m = build_change_map(
+        _diff(["database/impl/CatalogItemServiceImpl.java"]),
+        _mech(),
+        entries=[
+            EntryAnchor(
+                kind="job",
+                kind_zh="任务",
+                path="chat/controller/job/NotifyJob.java",
+                symbol="handleFeedback",
+                type_name="NotifyJob",
+                seed="ICatalogItemService",
+                via="NotifyLogic",
+                via_path="chat/logic/NotifyLogic.java",
+            )
+        ],
+    )
+    assert "中间层" in m.mermaid
+    assert "NotifyLogic" in m.mermaid
+    assert "NotifyLogic" not in "".join(m.entries)
+    assert any("NotifyLogic" in x for x in m.mid)
+    assert "en0 --> mid1" in m.mermaid
+    assert "mid1 --> ch2" in m.mermaid
+    assert "en0 --> ch2" not in m.mermaid
+
+
+def test_map_mixed_direct_and_mid():
+    from layered_review_agent.pipeline.read_guide import EntryAnchor
+
+    m = build_change_map(
+        _diff(
+            [
+                "chat/logic/ChatQueryService.java",
+                "database/impl/CatalogItemServiceImpl.java",
+            ]
+        ),
+        _mech(),
+        entries=[
+            EntryAnchor(
+                kind="http",
+                kind_zh="HTTP",
+                path="chat/controller/ChatController.java",
+                symbol="detail",
+                type_name="ChatController",
+                seed="ChatQueryService",
+            ),
+            EntryAnchor(
+                kind="http",
+                kind_zh="HTTP",
+                path="chat/controller/ChatController.java",
+                symbol="pin",
+                type_name="ChatController",
+                seed="ICatalogItemService",
+                via="ChatSessionService",
+                via_path="chat/logic/ChatSessionService.java",
+            ),
+        ],
+    )
+    assert "ChatController · 2" in m.mermaid
+    assert "ChatSessionService" in m.mermaid
+    assert "en0 --> ch2" in m.mermaid
+    assert "en0 --> mid1" in m.mermaid
+    assert "mid1 --> ch3" in m.mermaid
+    assert "en0 --> ch3" not in m.mermaid
+
+
+def test_map_skips_mid_already_in_changed():
+    from layered_review_agent.pipeline.read_guide import EntryAnchor
+
+    m = build_change_map(
+        _diff(["chat/logic/ChatQueryService.java"]),
+        _mech(),
+        entries=[
+            EntryAnchor(
+                kind="http",
+                kind_zh="HTTP",
+                path="chat/controller/ChatController.java",
+                symbol="detail",
+                type_name="ChatController",
+                seed="ChatQueryService",
+                via="ChatQueryService",
+                via_path="chat/logic/ChatQueryService.java",
+            )
+        ],
+    )
+    assert "中间层" not in m.mermaid
+    assert "en0 --> ch1" in m.mermaid
 
 
 def test_empty_files_skipped():
