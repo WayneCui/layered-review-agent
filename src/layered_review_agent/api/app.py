@@ -482,6 +482,23 @@ def create_app(config: AgentConfig | None = None) -> FastAPI:
             "events": repo.list_events(card_id),
         }
 
+    @app.post("/api/cards/{card_id}/rerun-l4")
+    def rerun_l4(card_id: str) -> dict[str, Any]:
+        if repo.get_card(card_id) is None:
+            raise HTTPException(status_code=404, detail="card not found")
+        try:
+            card = orch.rerun_l4(card_id)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except Exception as exc:  # noqa: BLE001
+            _LOG.exception("rerun-l4 failed for %s", card_id)
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {
+            "card": card,
+            "artifacts": repo.list_artifacts(card_id),
+            "events": repo.list_events(card_id),
+        }
+
     @app.post("/api/cards/{card_id}/advance")
     def advance_card(card_id: str, body: AdvanceBody) -> dict[str, Any]:
         if repo.get_card(card_id) is None:

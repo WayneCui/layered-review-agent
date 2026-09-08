@@ -121,8 +121,14 @@ class FakeLlm:
             "critical_path": path,
             "critical_path_anchors": anchors,
             "human_must_judge": [
-                "是否真正满足产品需求（而非字面提示）？",
-                "失败路径与回滚是否可接受？",
+                {
+                    "text": "是否真正满足产品需求（而非字面提示）？",
+                    "severity": "warning",
+                },
+                {
+                    "text": "失败路径与回滚是否可接受？",
+                    "severity": "warning",
+                },
             ],
             "attention_summary": "离线模板 Packet：请沿一条关键路径精读。",
             "failure_story": (

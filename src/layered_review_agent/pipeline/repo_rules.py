@@ -40,6 +40,8 @@ _STANDING = frozenset(
     {"AGENTS.md", "CLAUDE.md", "ARCHITECTURE.md", "CONTRIBUTING.md"}
 )
 
+_LAYER_LABEL = {"tool": "工具/组织规则", "repo": "仓库规则"}
+
 
 @dataclass
 class RepoRules:
@@ -65,13 +67,24 @@ class RepoRules:
     def prompt_block(self) -> str:
         if self.skipped or not self.clauses:
             return ""
-        lines = ["仓库规则摘录（机械匹配，不是完整清单）："]
+        by_layer: dict[str, list[dict[str, Any]]] = {"tool": [], "repo": []}
         for c in self.clauses:
-            heading = c.get("heading") or ""
-            src = c.get("source") or ""
-            text = c.get("text") or ""
-            lines.append(f"- [{src} / {heading}] {text}")
-        lines.append("只核对这些已摘条款；不要发明仓库没有写过的规则。")
+            layer = c.get("layer") if c.get("layer") in by_layer else "repo"
+            by_layer[str(layer)].append(c)
+        lines = [
+            "规则摘录（机械匹配，不是完整清单；按层分区，不要跨层发明条款）："
+        ]
+        for layer in ("tool", "repo"):
+            rows = by_layer[layer]
+            if not rows:
+                continue
+            lines.append(f"【{_LAYER_LABEL[layer]}】")
+            for c in rows:
+                heading = c.get("heading") or ""
+                src = c.get("source") or ""
+                text = c.get("text") or ""
+                lines.append(f"- [{src} / {heading}] {text}")
+        lines.append("只核对本层已摘条款；不要发明仓库没有写过的规则。")
         return "\n".join(lines)
 
     def judge_items(self) -> list[str]:
@@ -80,7 +93,9 @@ class RepoRules:
             if c.get("why") == "path_hit":
                 src = c.get("source") or "仓规"
                 heading = c.get("heading") or "规则"
-                items.append(f"对照 {src}「{heading}」是否仍成立。")
+                layer = c.get("layer") or "repo"
+                tag = "工具规则" if layer == "tool" else "仓规"
+                items.append(f"对照{tag} {src}「{heading}」是否仍成立。")
             if len(items) >= 3:
                 break
         return items
@@ -115,11 +130,14 @@ def _strip_frontmatter(text: str) -> str:
     return _FRONT.sub("", text, count=1)
 
 
-def _candidate_paths(repo: Path, extra: list[str]) -> list[Path]:
-    found: list[Path] = []
+def _candidate_paths(
+    repo: Path, extra: list[str]
+) -> list[tuple[Path, str]]:
+    """Return (path, layer) where layer is tool|repo."""
+    found: list[tuple[Path, str]] = []
     seen: set[Path] = set()
 
-    def add(path: Path) -> None:
+    def add(path: Path, layer: str) -> None:
         try:
             resolved = path.resolve()
         except OSError:
@@ -131,22 +149,22 @@ def _candidate_paths(repo: Path, extra: list[str]) -> list[Path]:
         except ValueError:
             return
         seen.add(resolved)
-        found.append(resolved)
+        found.append((resolved, layer))
 
     for rel in DEFAULT_RULE_FILES:
-        add(repo / rel)
+        add(repo / rel, "repo")
     for pattern in DEFAULT_GLOBS:
         for hit in sorted(repo.glob(pattern))[:_MAX_EXTRA_GLOB]:
-            add(hit)
+            add(hit, "repo")
     for rel in extra:
         rel = (rel or "").strip()
         if not rel:
             continue
         if any(ch in rel for ch in "*?["):
             for hit in sorted(repo.glob(rel))[:_MAX_EXTRA_GLOB]:
-                add(hit)
+                add(hit, "tool")
         else:
-            add(repo / rel)
+            add(repo / rel, "tool")
     return found
 
 
@@ -215,15 +233,19 @@ def load_repo_rules(
     sources: list[dict[str, Any]] = []
     path_hits: list[dict[str, Any]] = []
     invariants: list[dict[str, Any]] = []
-    for path in paths:
+    for path, layer in paths:
         rel = str(path.relative_to(repo))
         try:
             raw = path.read_text(encoding="utf-8", errors="ignore")[:_MAX_FILE]
         except OSError as exc:
-            sources.append({"path": rel, "ok": False, "error": str(exc)[:80]})
+            sources.append(
+                {"path": rel, "ok": False, "error": str(exc)[:80], "layer": layer}
+            )
             continue
         text = _strip_frontmatter(raw)
-        sources.append({"path": rel, "ok": True, "chars": len(text)})
+        sources.append(
+            {"path": rel, "ok": True, "chars": len(text), "layer": layer}
+        )
         for heading, body in _sections(text):
             for chunk in _chunks(body):
                 low = chunk.lower()
@@ -236,6 +258,7 @@ def load_repo_rules(
                             "text": _clip(chunk),
                             "why": "path_hit",
                             "matched": hit,
+                            "layer": layer,
                         }
                     )
                 elif _INVARIANT.search(chunk) and Path(rel).name in _STANDING:
@@ -246,6 +269,7 @@ def load_repo_rules(
                             "text": _clip(chunk),
                             "why": "invariant",
                             "matched": "",
+                            "layer": layer,
                         }
                     )
 

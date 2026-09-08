@@ -12,7 +12,10 @@ pipeline:
   run_concurrency: 2
   code_view: true
   plantuml_render: true
-  # Extra standing-rule files in the reviewed repo (optional)
+  # Extra standing-rule files in the reviewed repo (optional).
+  # These are treated as tool/org-layer rules (layer=tool), distinct from
+  # AGENTS.md / ARCHITECTURE.md (layer=repo). Card acceptance_criteria is
+  # a separate "本卡规格" layer in the L4 prompt.
   # repo_rules:
   #   extra_paths:
   #     - docs/review-rules.md

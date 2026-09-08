@@ -9,7 +9,7 @@ from layered_review_agent.pipeline.change_map import build_change_map
 from layered_review_agent.pipeline.mech_scan import MechFindings
 
 
-def _diff(files: list[str]) -> DiffSummary:
+def _diff(files: list[str], patch: str = "") -> DiffSummary:
     return DiffSummary(
         repo_path=Path("/tmp/x"),
         repo_name="x",
@@ -18,6 +18,7 @@ def _diff(files: list[str]) -> DiffSummary:
         mode="dirty",
         title="t",
         files=files,
+        patch=patch,
     )
 
 
@@ -46,6 +47,46 @@ def test_blast_radius_as_upstream():
     assert "谁在用" in m.mermaid
     assert "a.py" in m.upstream
     assert "helpers.py" not in m.upstream
+
+
+def test_entry_promoted_out_of_upstream():
+    m = build_change_map(
+        _diff(["helpers.py"]),
+        _mech(
+            blast_radius=[
+                {
+                    "symbol": "shared_util",
+                    "sample_files": ["src/api/handler.py", "pkg/util.py"],
+                }
+            ]
+        ),
+    )
+    assert "入口" in m.mermaid
+    assert "HTTP" in m.mermaid
+    assert "handler" in m.mermaid
+    assert "src/api/handler.py" not in m.upstream
+    assert "pkg/util.py" in m.upstream
+    assert m.entries
+
+
+def test_in_diff_http_method_on_map():
+    patch = (
+        'diff --git a/api/orders.py b/api/orders.py\n'
+        "--- a/api/orders.py\n"
+        "+++ b/api/orders.py\n"
+        "@@ -1,2 +1,5 @@\n"
+        " x = 1\n"
+        "+@router.post(\"/orders\")\n"
+        "+def create_order():\n"
+        "+    return 1\n"
+    )
+    m = build_change_map(
+        _diff(["api/orders.py"], patch=patch),
+        _mech(),
+    )
+    assert "入口" in m.mermaid
+    assert "create_order" in m.mermaid
+    assert any("create_order" in e for e in m.entries)
 
 
 def test_empty_files_skipped():

@@ -111,6 +111,69 @@ def test_diagram_keeps_tests_when_only_tests_changed():
     assert "test_login" in names
 
 
+def test_diagram_skips_doc_files_when_production_changed():
+    d = _diff(
+        files=["src/auth/login.py", "README.md"],
+        patch=(
+            "diff --git a/src/auth/login.py b/src/auth/login.py\n"
+            "--- a/src/auth/login.py\n"
+            "+++ b/src/auth/login.py\n"
+            "@@ -1,2 +1,4 @@\n"
+            "+class TokenStore:\n"
+            "+    pass\n"
+            "diff --git a/README.md b/README.md\n"
+            "--- a/README.md\n"
+            "+++ b/README.md\n"
+            "@@ -1,2 +1,4 @@\n"
+            "+## Auth\n"
+            "+Login docs.\n"
+        ),
+    )
+    assert diagram_files(d) == ["src/auth/login.py"]
+    names = {e.name for e in extract_evidence(d)}
+    assert "login" in names
+    assert "TokenStore" in names
+    assert "README" not in names
+
+
+def test_diagram_empty_for_doc_only_diff():
+    d = _diff(
+        files=["docs/guide.md", "CHANGELOG.md"],
+        patch=(
+            "diff --git a/docs/guide.md b/docs/guide.md\n"
+            "--- a/docs/guide.md\n"
+            "+++ b/docs/guide.md\n"
+            "@@ -1,2 +1,4 @@\n"
+            "+## New section\n"
+            "+Details.\n"
+        ),
+    )
+    assert diagram_files(d) == []
+    assert extract_evidence(d) == []
+
+
+def test_doc_only_skips_code_view():
+    view = build_code_view(
+        _diff(
+            files=["README.md"],
+            patch=(
+                "diff --git a/README.md b/README.md\n"
+                "--- a/README.md\n"
+                "+++ b/README.md\n"
+                "@@ -1,2 +1,4 @@\n"
+                "+## Setup\n"
+                "+Run make.\n"
+            ),
+        ),
+        FakeLlm(),
+        risk_tier="R3",
+        critical_path=["a", "b", "c"],
+    )
+    assert view.skipped is True
+    assert view.reason == "doc_only_skip"
+    assert view.puml == ""
+
+
 def test_sanitize_drops_invented_names():
     class InventLlm:
         def complete_json(self, system: str, user: str) -> dict:

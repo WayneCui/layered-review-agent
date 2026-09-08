@@ -264,6 +264,22 @@ createApp({
       }
     }
 
+    async function rerunL4(id) {
+      busy.value = true;
+      error.value = "";
+      try {
+        await api(`/api/cards/${id}/rerun-l4`, { method: "POST", body: "{}" });
+        await refresh();
+        if (detail.value && detail.value.card.id === id) {
+          await openCard(id);
+        }
+      } catch (e) {
+        error.value = String(e.message || e);
+      } finally {
+        busy.value = false;
+      }
+    }
+
     async function advance(id, action) {
       busy.value = true;
       error.value = "";
@@ -927,7 +943,71 @@ createApp({
 
     function judgeItems() {
       const rows = artifactFields("attention_packet").human_must_judge || [];
-      return rows.slice(0, 5);
+      return rows.map(normalizeJudgeItem).filter(Boolean);
+    }
+
+    function normalizeJudgeItem(raw) {
+      if (typeof raw === "string") {
+        const text = raw.trim();
+        if (!text) return null;
+        return { text, severity: "warning", source: "llm", resolution: "open" };
+      }
+      if (!raw || typeof raw !== "object") return null;
+      const text = String(raw.text || "").trim();
+      if (!text) return null;
+      const sev = ["suggestion", "warning", "critical"].includes(raw.severity)
+        ? raw.severity
+        : "warning";
+      const res = ["open", "still_open", "likely_fixed", "new"].includes(raw.resolution)
+        ? raw.resolution
+        : "open";
+      return {
+        text,
+        severity: sev,
+        source: raw.source || "llm",
+        resolution: res,
+        id: raw.id,
+      };
+    }
+
+    function openJudgeItems() {
+      return judgeItems()
+        .filter((h) => h.resolution !== "likely_fixed")
+        .slice(0, 5);
+    }
+
+    function resolvedJudgeItems() {
+      return judgeItems().filter((h) => h.resolution === "likely_fixed");
+    }
+
+    function judgeStanceZh() {
+      const p = artifactFields("attention_packet");
+      return p.judge_stance_zh || "";
+    }
+
+    function judgeStanceOf(card) {
+      if (detail.value && detail.value.card && detail.value.card.id === card.id) {
+        return artifactFields("attention_packet").judge_stance || "";
+      }
+      return "";
+    }
+
+    function finishReviewLabel(card) {
+      const stance = judgeStanceOf(card);
+      if (stance === "has_critical") return "有 critical，确认后再过";
+      if (stance === "has_warning") return "带着意见通过";
+      return "完成精读";
+    }
+
+    function severityLabel(sev) {
+      return (
+        { suggestion: "建议", warning: "警告", critical: "critical" }[sev] ||
+        "警告"
+      );
+    }
+
+    function resolutionLabel(res) {
+      return { still_open: "仍在", new: "新" }[res] || "";
     }
 
     function omittedFiles() {
@@ -1063,6 +1143,7 @@ createApp({
       onModeChange,
       fillSpecFromCommit,
       runCard,
+      rerunL4,
       advance,
       blockCard,
       deleteCard,
@@ -1090,6 +1171,13 @@ createApp({
       scopeLayers,
       repoRules,
       judgeItems,
+      openJudgeItems,
+      resolvedJudgeItems,
+      judgeStanceZh,
+      judgeStanceOf,
+      finishReviewLabel,
+      severityLabel,
+      resolutionLabel,
       omittedFiles,
       hasBriefing,
       openFullDiff,

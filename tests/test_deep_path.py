@@ -77,6 +77,11 @@ def test_auth_change_waits_for_human(orch: Orchestrator, tmp_path: Path):
     assert any(a.get("hunk_id") for a in packet["critical_path_anchors"])
     assert "path_coverage" in packet
     assert packet.get("trust", {}).get("mechanical")
+    assert packet.get("judge_stance")
+    assert isinstance(packet.get("human_must_judge"), list)
+    if packet["human_must_judge"]:
+        assert isinstance(packet["human_must_judge"][0], dict)
+        assert "text" in packet["human_must_judge"][0]
     assert "login" in (packet.get("failure_story") or "").lower() or "login.py" in (
         packet.get("failure_story") or ""
     )
@@ -176,6 +181,94 @@ def test_packet_drops_invalid_hunk_anchors():
     assert packet["critical_path_anchors"][0]["hunk_id"] == "H1"
     assert packet["critical_path_anchors"][1].get("hunk_id") == "H1"
     assert packet["critical_path_anchors"][1].get("hunk_id") != "H99"
+    assert packet["judge_stance"] in (
+        "suggestion_only",
+        "has_warning",
+        "has_critical",
+    )
+    assert "judge_stance_zh" in packet
+
+
+def test_packet_judge_items_structured_with_severity():
+    class JudgeLlm:
+        def complete_json(self, system: str, user: str) -> dict:
+            assert "What NOT to Flag" in system
+            return {
+                "critical_path": ["读 login"],
+                "critical_path_anchors": [{"text": "读 login", "hunk_id": "H1"}],
+                "human_must_judge": [
+                    {"text": "鉴权是否可绕过？", "severity": "critical"},
+                    {"text": "命名是否清晰？", "severity": "suggestion"},
+                ],
+                "attention_summary": "测严重级",
+                "author_quiz": [],
+                "failure_story": "",
+            }
+
+    diff = DiffSummary(
+        repo_path=Path("."),
+        repo_name="demo",
+        base_ref="main",
+        head_ref="HEAD",
+        mode="branch",
+        title="x",
+        files=["src/auth/login.py"],
+        patch=(
+            "diff --git a/src/auth/login.py b/src/auth/login.py\n"
+            "--- a/src/auth/login.py\n"
+            "+++ b/src/auth/login.py\n"
+            "@@ -1,2 +1,4 @@\n"
+            "+def login():\n"
+            "+    pass\n"
+        ),
+        commit_subject="x",
+    )
+    packet = build_attention_packet(
+        diff,
+        JudgeLlm(),  # type: ignore[arg-type]
+        intent=None,
+        risk=RiskResult(tier="R3", reasons=[], route="deep"),
+        mech=MechFindings(duplicate_helpers=[]),
+    )
+    assert packet["judge_stance"] == "has_critical"
+    texts = [j["text"] for j in packet["human_must_judge"]]
+    assert "鉴权是否可绕过？" in texts
+    assert all(isinstance(j, dict) and "severity" in j for j in packet["human_must_judge"])
+
+
+def test_rerun_l4_from_waiting_human(orch: Orchestrator, tmp_path: Path):
+    repo = tmp_path / "sec2"
+    repo.mkdir()
+    _git(repo, "init")
+    _git(repo, "config", "user.email", "t@e.com")
+    _git(repo, "config", "user.name", "T")
+    auth = repo / "src" / "auth"
+    auth.mkdir(parents=True)
+    (auth / "login.py").write_text("def login():\n    return True\n", encoding="utf-8")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "init")
+    _git(repo, "branch", "-M", "main")
+    (auth / "login.py").write_text(
+        "def login(user):\n    return user == 'admin'\n", encoding="utf-8"
+    )
+
+    card = orch.import_card(repo_path=str(repo), mode="dirty")
+    card = orch.run_until_pause(card["id"])
+    assert card["status"] == "waiting_human"
+    before = [
+        a for a in orch.repo.list_artifacts(card["id"]) if a["kind"] == "attention_packet"
+    ]
+    assert len(before) == 1
+
+    card = orch.rerun_l4(card["id"])
+    assert card["status"] == "waiting_human"
+    after = [
+        a for a in orch.repo.list_artifacts(card["id"]) if a["kind"] == "attention_packet"
+    ]
+    assert len(after) == 2
+    latest = after[-1]["payload"]
+    assert "human_must_judge" in latest
+    assert latest.get("judge_stance")
 
 
 def test_packet_llm_failure_still_advances(orch: Orchestrator, tmp_path: Path):

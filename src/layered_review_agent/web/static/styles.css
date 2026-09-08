@@ -426,6 +426,35 @@ header {
 .recitation-answers ul { margin: 4px 0 0 18px; }
 .recitation-answers .gap { display: block; margin-top: 2px; color: #92400e; font-size: 12px; }
 
+.sev-badge {
+  display: inline-block;
+  font-size: 10px;
+  font-weight: 600;
+  padding: 1px 5px;
+  border-radius: 3px;
+  margin-right: 4px;
+  vertical-align: middle;
+  border: 1px solid transparent;
+}
+.sev-suggestion { background: #f5f5f4; color: #57534e; border-color: #d6d3d1; }
+.sev-warning { background: #fff7ed; color: #9a3412; border-color: #fed7aa; }
+.sev-critical { background: #fff1f2; color: #9f1239; border-color: #fecdd3; }
+.sev-stance { font-size: 11px; color: #78716c; margin-left: 6px; font-weight: 500; }
+.res-badge {
+  display: inline-block;
+  font-size: 10px;
+  padding: 0 4px;
+  margin-right: 4px;
+  color: #57534e;
+  background: #e7e5e4;
+  border-radius: 3px;
+}
+.resolved-judges { opacity: 0.85; }
+.btn.danger.emphasize {
+  box-shadow: 0 0 0 2px #fecdd3;
+  font-weight: 650;
+}
+
 .card-stack { font-size: 12px; padding: 0 8px 4px; }
 .card-stack .chip.warn { background: #fffbeb; color: #92400e; }
 .warn-line { color: #92400e; }

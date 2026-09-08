@@ -17,7 +17,7 @@ from layered_review_agent.git_source.hunks import (
 )
 from layered_review_agent.llm.client import LlmClient
 from layered_review_agent.pipeline.plantuml import render_png
-from layered_review_agent.pipeline.read_guide import is_test_path
+from layered_review_agent.pipeline.read_guide import is_doc_path, is_test_path
 
 SYSTEM = (
     "You produce a diff-scoped code sequence for human code review. "
@@ -31,7 +31,8 @@ SYSTEM = (
     "5 to 9 participants. Messages must follow the critical path. "
     "collab_edges only if 3+ modules interact; otherwise []. "
     "Participants are production modules only — never test files, "
-    "test_* functions, or tests/ packages. "
+    "test_* functions, tests/ packages, or prose/docs (README, docs/, "
+    ".md/.rst/.txt). "
     "title, label, notes MUST be Simplified Chinese. "
     "Do not invent names that are not in EVIDENCE."
 )
@@ -117,12 +118,15 @@ def should_build_code_view(
 def diagram_files(diff: DiffSummary) -> list[str]:
     """Files that may appear on sequence/collab diagrams.
 
-    Test paths are dropped when any production file changed. A test-only
-    diff keeps the tests so the diagram is not empty.
+    Test and doc paths are dropped when any production file changed.
+    A test-only diff keeps the tests; a doc-only diff returns [].
     """
     files = [str(p) for p in (diff.files or []) if str(p).strip()]
-    prod = [f for f in files if not is_test_path(f)]
-    return prod if prod else files
+    code = [f for f in files if not is_test_path(f) and not is_doc_path(f)]
+    if code:
+        return code
+    non_doc = [f for f in files if not is_doc_path(f)]
+    return non_doc if non_doc else []
 
 
 def extract_evidence(diff: DiffSummary) -> list[EvidenceItem]:
@@ -148,9 +152,7 @@ def extract_evidence(diff: DiffSummary) -> list[EvidenceItem]:
 
     hunks = parse_hunks(diff.patch or "")
     allow = set(files)
-    blob = "\n".join(h.preview for h in hunks if h.path in allow)
-    if not blob:
-        blob = diff.patch or ""
+    blob = "\n".join(h.preview for h in hunks if h.path in allow) if allow else ""
     for m in _CLASS.finditer(blob):
         _add(m.group(1), "class", "patch")
     for sym in extract_added_symbols(blob)[:24]:
@@ -191,6 +193,14 @@ def build_code_view(
         return CodeView(
             skipped=True,
             reason=reason,
+            evidence=[e.to_dict() for e in evidence],
+            hunks=hunk_dicts,
+        )
+    all_files = [str(f) for f in (diff.files or []) if str(f).strip()]
+    if all_files and not diagram_files(diff) and all(is_doc_path(f) for f in all_files):
+        return CodeView(
+            skipped=True,
+            reason="doc_only_skip",
             evidence=[e.to_dict() for e in evidence],
             hunks=hunk_dicts,
         )
@@ -268,6 +278,8 @@ def _build(
 
 def _hunks_for_diagram(diff: DiffSummary, hunks: list[DiffHunk]) -> list[DiffHunk]:
     allow = set(diagram_files(diff))
+    if not allow:
+        return []
     filtered = [h for h in hunks if h.path in allow]
     return filtered if filtered else hunks
 

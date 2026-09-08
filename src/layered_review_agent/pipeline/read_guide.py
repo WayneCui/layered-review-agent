@@ -24,20 +24,43 @@ _GIT_B = re.compile(r"^diff --git a/.+ b/(.+)$")
 _HTTP_DECO = re.compile(
     r"@(?:app|router|bp|api)\.(?:get|post|put|patch|delete|route|api_route)\b"
     r"|@(?:Get|Post|Put|Patch|Delete|RequestMapping|GetMapping|PostMapping|"
-    r"PutMapping|DeleteMapping|PatchMapping)\b"
+    r"PutMapping|DeleteMapping|PatchMapping|RestController|Controller)\b"
     r"|(?:app|router)\.(?:get|post|put|patch|delete)\s*\(",
     re.I,
 )
 _RPC_HIT = re.compile(r"\brpc\s+\w+|@grpc\.|ImplBase\b", re.I)
 _MSG_HIT = re.compile(
-    r"@(?:KafkaListener|RabbitListener|JmsListener|EventListener|"
-    r"MessageMapping|SubscribeMapping)\b",
+    r"@(?:KafkaListener|RabbitListener|RabbitHandler|JmsListener|"
+    r"RocketMQMessageListener|EventListener|MessageMapping|SubscribeMapping)\b",
     re.I,
 )
 _CLI_HIT = re.compile(r"@click\.|typer\.Typer|app\.command\s*\(", re.I)
+_JOB_HIT = re.compile(
+    r"@(?:Scheduled|Schedules|Cron|XxlJob|JobHandler)\b"
+    r"|@app\.task\b|@shared_task\b|crontab\s*\(",
+    re.I,
+)
 _NEXT_DEF = re.compile(
     r"^\+\s*(?:export\s+)?(?:async\s+)?(?:def|function|fn|fun)\s+(\w+)",
     re.M,
+)
+_ANY_DEF = re.compile(
+    r"^[+\s]*(?:export\s+)?(?:async\s+)?(?:public\s+|private\s+|protected\s+)?"
+    r"(?:static\s+)?(?:async\s+)?(?:def|function|fn|fun)\s+(\w+)"
+    r"|^[+\s]*(?:public|protected|private|internal|open|override|suspend)"
+    r"(?:[\w\s<>,?\[\].]+?)\s+(\w+)\s*\(",
+    re.M,
+)
+_CLASS_DEF = re.compile(
+    r"^[+\s]*(?:export\s+)?(?:public\s+)?(?:abstract\s+)?"
+    r"(?:class|interface)\s+(\w+)",
+    re.M,
+)
+_STEM_KIND = (
+    (("controller", "resource", "endpoint", "servlet"), "http"),
+    (("handler",), "http"),
+    (("listener", "consumer", "subscriber"), "message"),
+    (("scheduler", "job"), "job"),
 )
 _ROLE_RANK = {"entry": 0, "impl": 1, "test": 2, "other": 3}
 _ROLE_ZH = {"entry": "入口", "impl": "实现", "test": "测试", "other": "其他"}
@@ -115,6 +138,7 @@ class EntryAnchor:
     kind_zh: str
     path: str
     symbol: str = ""
+    type_name: str = ""
     evidence: str = ""
     in_diff: bool = False
     hunk_id: str = ""
@@ -125,10 +149,19 @@ class EntryAnchor:
             "kind_zh": self.kind_zh,
             "path": self.path,
             "symbol": self.symbol,
+            "type_name": self.type_name,
             "evidence": self.evidence,
             "in_diff": self.in_diff,
             "hunk_id": self.hunk_id,
         }
+
+    def label(self) -> str:
+        """HTTP OrderController.create_order — class and method when known."""
+        cls = self.type_name or Path(self.path).stem
+        kind = self.kind_zh or _KIND_ZH.get(self.kind, "入口")
+        if self.symbol and self.symbol != cls:
+            return f"{kind} {cls}.{self.symbol}"
+        return f"{kind} {cls}"
 
 
 @dataclass
@@ -168,7 +201,7 @@ def _build(diff: DiffSummary, mech: MechFindings) -> ReadGuide:
     by_file = _file_patches(patch)
     first_hunk = _first_hunk_ids(patch)
     order = _read_order(files, by_file, first_hunk)
-    entries = _entries(diff, mech, files, by_file, first_hunk)
+    entries = find_entry_anchors(diff, mech, files, by_file, first_hunk)
     notes = ["先读入口，再读实现，最后看测试。"]
     extra = len(files) - len(order)
     if extra > 0:
@@ -203,6 +236,26 @@ def _read_order(
     return out
 
 
+def find_entry_anchors(
+    diff: DiffSummary,
+    mech: MechFindings,
+    files: list[str] | None = None,
+    by_file: dict[str, str] | None = None,
+    first_hunk: dict[str, str] | None = None,
+) -> list[EntryAnchor]:
+    """HTTP/RPC/MQ/CLI/job handlers that reach this diff. Never raises."""
+    paths = [str(p) for p in (files if files is not None else diff.files or []) if str(p).strip()]
+    if not paths:
+        return []
+    patch = diff.patch or ""
+    blobs = by_file if by_file is not None else _file_patches(patch)
+    hunks = first_hunk if first_hunk is not None else _first_hunk_ids(patch)
+    try:
+        return _entries(diff, mech, paths, blobs, hunks)
+    except Exception:  # noqa: BLE001 — map/guide must not block
+        return []
+
+
 def _entries(
     diff: DiffSummary,
     mech: MechFindings,
@@ -213,9 +266,10 @@ def _entries(
     changed = set(files)
     found: list[EntryAnchor] = []
     seen: set[tuple[str, str]] = set()
+    repo = diff.repo_path if diff.repo_path and Path(diff.repo_path).is_dir() else None
 
     def add(row: EntryAnchor) -> None:
-        key = (row.path, row.symbol)
+        key = (row.path, row.symbol or row.type_name)
         if not row.path or key in seen:
             return
         seen.add(key)
@@ -223,50 +277,50 @@ def _entries(
 
     for path in files:
         blob = by_file.get(path, "")
-        has_deco = bool(
-            _HTTP_DECO.search(blob)
-            or _MSG_HIT.search(blob)
-            or _CLI_HIT.search(blob)
-            or _RPC_HIT.search(blob)
-        )
-        if _role(path, blob) != "entry" and not has_deco:
+        if _role(path, blob) != "entry" and not _has_entry_deco(blob):
             continue
         kind = _kind(path, blob)
         add(
-            EntryAnchor(
-                kind=kind if kind != "unknown" else "http",
-                kind_zh=_KIND_ZH[kind if kind != "unknown" else "http"],
-                path=path,
-                symbol=_handler_symbol(blob),
-                evidence=_in_diff_evidence(path, blob),
-                in_diff=True,
-                hunk_id=first_hunk.get(path, ""),
-            )
-        )
-
-    for row in mech.blast_radius or []:
-        sym = str(row.get("symbol") or "").strip()
-        for sample in row.get("sample_files") or []:
-            path = str(sample or "").strip()
-            if not path or path in changed:
-                continue
-            if _role(path, "") != "entry":
-                continue
-            kind = _kind(path, "")
-            add(
+            _fill_type(
                 EntryAnchor(
                     kind=kind if kind != "unknown" else "http",
                     kind_zh=_KIND_ZH[kind if kind != "unknown" else "http"],
                     path=path,
-                    symbol=sym,
-                    evidence=f"调用了本次改动的 {sym}" if sym else "调用了本次改动的符号",
-                    in_diff=False,
+                    symbol=_handler_symbol(blob),
+                    evidence=_in_diff_evidence(path, blob),
+                    in_diff=True,
+                    hunk_id=first_hunk.get(path, ""),
+                ),
+                blob,
+            )
+        )
+
+    for row in mech.blast_radius or []:
+        called = str(row.get("symbol") or "").strip()
+        for sample in row.get("sample_files") or []:
+            path = str(sample or "").strip()
+            if not path or path in changed:
+                continue
+            blob = _read_head(repo, path)
+            if _role(path, blob) != "entry":
+                continue
+            kind = _kind(path, blob)
+            add(
+                _fill_type(
+                    EntryAnchor(
+                        kind=kind if kind != "unknown" else "http",
+                        kind_zh=_KIND_ZH[kind if kind != "unknown" else "http"],
+                        path=path,
+                        symbol=_handler_in_text(blob),
+                        evidence=f"调用了本次改动的 {called}" if called else "调用了本次改动的符号",
+                        in_diff=False,
+                    ),
+                    blob,
                 )
             )
 
     added = extract_added_symbols(diff.patch or "")
-    repo = diff.repo_path
-    if repo and Path(repo).is_dir():
+    if repo:
         for sym in added[:_MAX_SEARCH_SYMS]:
             if len(found) >= _MAX_ENTRIES:
                 break
@@ -274,15 +328,21 @@ def _entries(
             for path in hits:
                 if path in changed or _role(path, "") != "entry":
                     continue
-                kind = _kind(path, "")
+                blob = _read_head(repo, path)
+                if _role(path, blob) != "entry":
+                    continue
+                kind = _kind(path, blob)
                 add(
-                    EntryAnchor(
-                        kind=kind if kind != "unknown" else "http",
-                        kind_zh=_KIND_ZH[kind if kind != "unknown" else "http"],
-                        path=path,
-                        symbol=sym,
-                        evidence=f"入口层调用了新增符号 {sym}",
-                        in_diff=False,
+                    _fill_type(
+                        EntryAnchor(
+                            kind=kind if kind != "unknown" else "http",
+                            kind_zh=_KIND_ZH[kind if kind != "unknown" else "http"],
+                            path=path,
+                            symbol=_handler_in_text(blob),
+                            evidence=f"入口层调用了新增符号 {sym}",
+                            in_diff=False,
+                        ),
+                        blob,
                     )
                 )
 
@@ -312,12 +372,36 @@ def is_test_path(path: str) -> bool:
     return _role(str(path or ""), "") == "test"
 
 
+_DOC_SUFFIX = {".md", ".rst", ".txt", ".adoc", ".mdc"}
+
+
+def is_doc_path(path: str) -> bool:
+    """True for prose/docs (README, docs/*.md, CHANGELOG, etc.)."""
+    n = str(path or "").replace("\\", "/")
+    if not n:
+        return False
+    p = Path(n)
+    if p.suffix.lower() in _DOC_SUFFIX:
+        return True
+    return p.stem.lower() in _OTHER_NAMES
+
+
 def _looks_entry_path(n: str, parts: set[str], stem: str) -> bool:
     if parts & _ENTRY_PARTS:
+        return True
+    if _stem_kind(stem):
         return True
     if stem in {"main", "__main__", "views", "app", "server"}:
         return True
     return "/cmd/" in f"/{n}/" or n.endswith("/main.go")
+
+
+def _stem_kind(stem: str) -> str:
+    s = stem.lower().replace("-", "").replace("_", "")
+    for suffixes, kind in _STEM_KIND:
+        if any(s.endswith(x) for x in suffixes):
+            return kind
+    return ""
 
 
 _HTTP_PARTS = {
@@ -358,21 +442,33 @@ def _path_bits(path: str) -> tuple[set[str], str]:
 
 
 def _kind(path: str, blob: str) -> str:
-    parts, _stem = _path_bits(path)
+    parts, stem = _path_bits(path)
     blob = blob or ""
-    if _HTTP_DECO.search(blob) or parts & _HTTP_PARTS:
+    by_stem = _stem_kind(stem)
+    if _HTTP_DECO.search(blob) or parts & _HTTP_PARTS or by_stem == "http":
         if parts & _RPC_PARTS or _RPC_HIT.search(blob):
             return "rpc"
         return "http"
     if _RPC_HIT.search(blob) or parts & _RPC_PARTS:
         return "rpc"
-    if _MSG_HIT.search(blob) or parts & _MSG_PARTS:
+    if _MSG_HIT.search(blob) or parts & _MSG_PARTS or by_stem == "message":
         return "message"
     if _CLI_HIT.search(blob) or parts & _CLI_PARTS:
         return "cli"
-    if parts & _JOB_PARTS:
+    if _JOB_HIT.search(blob) or parts & _JOB_PARTS or by_stem == "job":
         return "job"
     return "unknown"
+
+
+def _has_entry_deco(blob: str) -> bool:
+    text = blob or ""
+    return bool(
+        _HTTP_DECO.search(text)
+        or _MSG_HIT.search(text)
+        or _CLI_HIT.search(text)
+        or _JOB_HIT.search(text)
+        or _RPC_HIT.search(text)
+    )
 
 
 def _handler_symbol(blob: str) -> str:
@@ -380,14 +476,47 @@ def _handler_symbol(blob: str) -> str:
     for i, line in enumerate(lines):
         if not line.startswith("+") or line.startswith("+++"):
             continue
-        if not _HTTP_DECO.search(line) and not _MSG_HIT.search(line) and not _CLI_HIT.search(line):
+        if not _has_entry_deco(line):
             continue
         rest = "\n".join(lines[i : i + 8])
-        m = _NEXT_DEF.search(rest)
+        m = _NEXT_DEF.search(rest) or _ANY_DEF.search(rest)
         if m:
-            return m.group(1)
-    m = _NEXT_DEF.search(blob or "")
+            return next((g for g in m.groups() if g), "")
+    m = _NEXT_DEF.search(blob or "") or _ANY_DEF.search(blob or "")
+    return next((g for g in m.groups() if g), "") if m else ""
+
+
+def _handler_in_text(blob: str) -> str:
+    lines = (blob or "").splitlines()
+    for i, line in enumerate(lines):
+        if not _has_entry_deco(line):
+            continue
+        rest = "\n".join(lines[i : i + 8])
+        m = _ANY_DEF.search(rest) or _NEXT_DEF.search(rest)
+        if m:
+            return next((g for g in m.groups() if g), "")
+    return ""
+
+
+def _class_in_text(blob: str) -> str:
+    m = _CLASS_DEF.search(blob or "")
     return m.group(1) if m else ""
+
+
+def _fill_type(row: EntryAnchor, blob: str) -> EntryAnchor:
+    row.type_name = row.type_name or _class_in_text(blob) or Path(row.path).stem
+    if not row.symbol:
+        row.symbol = _handler_in_text(blob) or _handler_symbol(blob)
+    return row
+
+
+def _read_head(repo: Path | None, rel: str, limit: int = 12_000) -> str:
+    if not repo or not rel:
+        return ""
+    try:
+        return (Path(repo) / rel).read_text(encoding="utf-8", errors="replace")[:limit]
+    except OSError:
+        return ""
 
 
 def _in_diff_evidence(path: str, blob: str) -> str:
@@ -395,6 +524,8 @@ def _in_diff_evidence(path: str, blob: str) -> str:
         return "本次 diff 含 HTTP 路由注解"
     if _MSG_HIT.search(blob or ""):
         return "本次 diff 含消息监听注解"
+    if _JOB_HIT.search(blob or ""):
+        return "本次 diff 含定时任务注解"
     if _CLI_HIT.search(blob or ""):
         return "本次 diff 含 CLI 入口"
     return "路径像入口层"

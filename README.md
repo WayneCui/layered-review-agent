@@ -68,7 +68,7 @@ layered-review-agent serve --repo . --no-import
 2. 选择 `dirty`（工作区）或 `branch`（base…head）  
 3. **导入** → 卡片出现在 Inbox  
 4. 点 **Run** 自动推进到下一人工闸门或 Done/Blocked  
-5. Waiting Human：点 **完成精读**；L5：审阅者确认问题清单 → **审阅者已确认** / **讲不清**（口述整理可选）
+5. Waiting Human：点 **完成精读** / **带着意见通过** / **有 critical，确认后再过**（文案随判断项严重级）；可点 **重审** 带着上次结论再跑 L4；L5：审阅者确认问题清单 → **审阅者已确认** / **讲不清**（口述整理可选）
 
 ## 测试
 

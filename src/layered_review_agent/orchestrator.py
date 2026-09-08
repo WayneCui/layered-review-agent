@@ -462,14 +462,26 @@ class Orchestrator:
         self.repo.add_artifact(card["id"], "risk_report", risk.to_dict())
         if risk.route == "done":
             # Still attach a minimal packet then Done
+            from layered_review_agent.pipeline.judge import (
+                judge_stance,
+                mechanical_from_sources,
+                stance_zh,
+            )
+
             mech = self._store_mech(card, diff)
+            judges = mechanical_from_sources(
+                gate_warnings=self._gate_warning_texts(card)
+            )
+            stance = judge_stance(judges)
             packet = {
                 "intent_alignment": None,
                 "risk_tier": risk.tier,
                 "risk_reasons": risk.reasons,
                 "mech_findings": mech.to_dict(),
                 "critical_path": ["R0 自动放行：确认 CI 已通过即可"],
-                "human_must_judge": self._gate_warning_texts(card),
+                "human_must_judge": judges,
+                "judge_stance": stance,
+                "judge_stance_zh": stance_zh(stance),
                 "attention_summary": "R0——锁文件 / 格式化 / 生成资源类变更；闸门通过后自动完成。",
                 "author_quiz": [],
                 "merge_gate": "auto_done",
@@ -525,6 +537,12 @@ class Orchestrator:
         rules_payload = (self.repo.latest_artifact(card["id"], "mech_findings") or {}).get(
             "payload", {}
         ).get("repo_rules")
+        prev_packet = self.repo.latest_artifact(card["id"], "attention_packet")
+        previous_judges = None
+        if prev_packet:
+            previous_judges = list(
+                (prev_packet.get("payload") or {}).get("human_must_judge") or []
+            )
         packet = build_attention_packet(
             diff,
             self.llm,
@@ -534,6 +552,7 @@ class Orchestrator:
             acceptance_criteria=card.get("acceptance_criteria") or "",
             gate_warnings=self._gate_warning_texts(card),
             repo_rules=rules_payload,
+            previous_judges=previous_judges or None,
         )
         # Union omitted paths for briefing "请人工扫"
         omitted = list(packet.get("omitted_files") or [])
@@ -611,11 +630,14 @@ class Orchestrator:
         """Scan + attach locate/guide/contracts/gaps/volume. Failures must not block L4."""
         mech = run_mech_scan(diff)
         payload = mech.to_dict()
+        guide = self._safe_extra(lambda: build_read_guide(diff, mech).to_dict())
+        payload["guide"] = guide
         payload["locate"] = self._safe_extra(
-            lambda: build_change_map(diff, mech).to_dict()
-        )
-        payload["guide"] = self._safe_extra(
-            lambda: build_read_guide(diff, mech).to_dict()
+            lambda: build_change_map(
+                diff,
+                mech,
+                entries=guide.get("entries") if isinstance(guide, dict) else None,
+            ).to_dict()
         )
         payload["contracts"] = self._safe_extra(
             lambda: build_contracts(diff).to_dict()
@@ -694,6 +716,20 @@ class Orchestrator:
             note += f" ({payload.get('reason') or 'skipped'})"
         self.repo.log_event(card_id, "code_view_retry", note)
         return self.repo.get_card(card_id)  # type: ignore[return-value]
+
+    def rerun_l4(self, card_id: str) -> dict[str, Any]:
+        """From waiting_human: re-enter L4 with previous judges, pause again."""
+        card = self.repo.get_card(card_id)
+        if card is None:
+            raise KeyError(card_id)
+        if card["status"] != st.WAITING_HUMAN:
+            raise ValueError(
+                f"rerun_l4 not valid in status {card['status']}"
+            )
+        self.repo.transition(
+            card_id, st.L4_REVIEW, message="human requested L4 re-review"
+        )
+        return self.run_until_pause(card_id)
 
     def advance(self, card_id: str, action: str, note: str = "") -> dict[str, Any]:
         """Human actions: confirm_intent | finish_review | knowledge_ok | knowledge_fail."""

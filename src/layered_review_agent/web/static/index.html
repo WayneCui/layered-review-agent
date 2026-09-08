@@ -6,7 +6,7 @@
 <title>Layered Review Agent</title>
 <script src="https://unpkg.com/vue@3.5.13/dist/vue.global.prod.js"></script>
 <script src="https://unpkg.com/mermaid@11.4.1/dist/mermaid.min.js"></script>
-<link rel="stylesheet" href="/static/styles.css?v=stack-deps-1">
+<link rel="stylesheet" href="/static/styles.css?v=signal-gates-1">
 </head>
 <body>
 <div id="app">
@@ -170,10 +170,17 @@
             >{{ card.status === 'blocked' ? '重开并 Run' : 'Run' }}</button>
             <button
               v-if="card.status === 'waiting_human'"
+              class="btn sm outline"
+              @click="rerunL4(card.id)"
+              :disabled="busy"
+              title="带着上次判断项重跑 L4"
+            >重审</button>
+            <button
+              v-if="card.status === 'waiting_human'"
               class="btn sm"
               @click="advance(card.id, 'finish_review')"
               :disabled="busy"
-            >完成精读</button>
+            >{{ finishReviewLabel(card) }}</button>
             <button
               v-if="card.status === 'l5_knowledge'"
               class="btn sm"
@@ -190,8 +197,10 @@
             <button
               v-if="canBlock(card)"
               class="btn sm danger"
+              :class="{ emphasize: judgeStanceOf(card) === 'has_critical' && card.status === 'waiting_human' }"
               @click="blockCard(card.id)"
               :disabled="busy"
+              :title="judgeStanceOf(card) === 'has_critical' && card.status === 'waiting_human' ? '有 critical 判断项，确认是否阻断' : ''"
             >阻断</button>
           </div>
         </article>
@@ -295,12 +304,15 @@
               </template>
             </div>
             <div v-if="repoRules() && ((repoRules().clauses || []).length || (repoRules().sources || []).length || (repoRules().notes || []).length)">
-              <div class="artifact-kind sub">仓库规则 <span class="trust mech">机械</span></div>
+              <div class="artifact-kind sub">分层规则 <span class="trust mech">机械</span></div>
               <p class="muted" v-if="(repoRules().sources || []).length">
                 来源：{{ (repoRules().sources || []).map(s => s.path).join('、') }}
               </p>
               <ul class="reason-list" v-if="(repoRules().clauses || []).length">
                 <li v-for="(c, i) in repoRules().clauses" :key="'rr'+i">
+                  <span class="sev-badge" :class="c.layer === 'tool' ? 'sev-suggestion' : 'sev-warning'">
+                    {{ c.layer === 'tool' ? '工具' : '仓库' }}
+                  </span>
                   <span class="chip">{{ c.why === 'path_hit' ? '点名路径' : '不变量' }}</span>
                   {{ c.source }} · {{ c.heading }}
                   <span class="muted">{{ c.text }}</span>
@@ -332,7 +344,7 @@
               <ul class="reason-list">
                 <li v-for="(e, i) in readGuide().entries" :key="'en'+i">
                   <span class="chip">{{ e.kind_zh || e.kind }}</span>
-                  {{ e.path }}<template v-if="e.symbol"> · {{ e.symbol }}</template>
+                  {{ e.path }}<template v-if="e.type_name && e.symbol"> · {{ e.type_name }}.{{ e.symbol }}</template><template v-else-if="e.symbol"> · {{ e.symbol }}</template><template v-else-if="e.type_name"> · {{ e.type_name }}</template>
                   <span class="muted">{{ e.evidence }}</span>
                   <span v-if="!e.in_diff" class="muted">（不在本次 diff）</span>
                   <button
@@ -418,16 +430,31 @@
                 <span v-else>{{ part.text }}</span>
               </template>
             </p>
-            <div v-if="judgeItems().length">
-              <div class="artifact-kind sub">须人工判断 <span class="trust human">须人工判断</span></div>
+            <div v-if="openJudgeItems().length">
+              <div class="artifact-kind sub">
+                须人工判断
+                <span class="trust human">须人工判断</span>
+                <span v-if="judgeStanceZh()" class="sev-stance">{{ judgeStanceZh() }}</span>
+              </div>
               <ol class="check-list">
-                <li v-for="(h, i) in judgeItems()" :key="'jm'+i">
+                <li v-for="(h, i) in openJudgeItems()" :key="'jm'+i">
                   <label>
                     <input type="checkbox" :checked="(checklist.human_must_judge || [])[i] || false" @change="toggleCheck('human_must_judge', i)">
-                    <span :class="{ done: (checklist.human_must_judge || [])[i] }">{{ h }}</span>
+                    <span class="sev-badge" :class="'sev-' + (h.severity || 'warning')">{{ severityLabel(h.severity) }}</span>
+                    <span v-if="h.resolution === 'still_open' || h.resolution === 'new'" class="res-badge">{{ resolutionLabel(h.resolution) }}</span>
+                    <span :class="{ done: (checklist.human_must_judge || [])[i] }">{{ h.text }}</span>
                   </label>
                 </li>
               </ol>
+            </div>
+            <div v-if="resolvedJudgeItems().length">
+              <div class="artifact-kind sub">已消退 <span class="trust mech">重审对照</span></div>
+              <ul class="reason-list resolved-judges">
+                <li v-for="(h, i) in resolvedJudgeItems()" :key="'jr'+i">
+                  <span class="sev-badge sev-suggestion">已消退</span>
+                  {{ h.text }}
+                </li>
+              </ul>
             </div>
             <div v-if="omittedFiles().length">
               <div class="artifact-kind sub">请人工扫这些文件</div>
@@ -694,9 +721,9 @@
                   </li>
                 </ul>
               </div>
-              <details v-if="hasMore('attention_packet', ['attention_summary','failure_story','risk_tier','merge_gate','merge_gate_zh','critical_path','critical_path_anchors','path_coverage','trust','human_must_judge','author_quiz','omitted_files','llm_error'])" class="file-toggle">
+              <details v-if="hasMore('attention_packet', ['attention_summary','failure_story','risk_tier','merge_gate','merge_gate_zh','judge_stance','judge_stance_zh','critical_path','critical_path_anchors','path_coverage','trust','human_must_judge','author_quiz','omitted_files','llm_error'])" class="file-toggle">
                 <summary>原始 JSON</summary>
-                <pre class="mono small">{{ pretty(artifactOther('attention_packet', ['attention_summary','failure_story','risk_tier','merge_gate','merge_gate_zh','critical_path','critical_path_anchors','path_coverage','trust','human_must_judge','author_quiz','omitted_files','llm_error'])) }}</pre>
+                <pre class="mono small">{{ pretty(artifactOther('attention_packet', ['attention_summary','failure_story','risk_tier','merge_gate','merge_gate_zh','judge_stance','judge_stance_zh','critical_path','critical_path_anchors','path_coverage','trust','human_must_judge','author_quiz','omitted_files','llm_error'])) }}</pre>
               </details>
             </div>
           </details>
@@ -901,6 +928,6 @@
     </div>
   </aside>
 </div>
-<script src="/static/app.js?v=stack-deps-1"></script>
+<script src="/static/app.js?v=signal-gates-1"></script>
 </body>
 </html>

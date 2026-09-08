@@ -15,8 +15,16 @@ from layered_review_agent.git_source.hunks import (
 )
 from layered_review_agent.llm.client import LlmClient
 from layered_review_agent.pipeline.intent import IntentResult, select_intent_patch
+from layered_review_agent.pipeline.judge import (
+    judge_stance,
+    mechanical_from_sources,
+    merge_judges,
+    normalize_items,
+    stance_zh,
+)
 from layered_review_agent.pipeline.mech_scan import MechFindings
 from layered_review_agent.pipeline.repo_rules import RepoRules
+from layered_review_agent.pipeline.rereview import reconcile
 from layered_review_agent.pipeline.risk import RiskResult
 from layered_review_agent.pipeline.user_blast import (
     build_mechanical_user_blast,
@@ -30,7 +38,8 @@ SYSTEM = (
     "You produce a Human Attention Packet for code review. "
     "Reply JSON with keys: critical_path (string array), "
     "critical_path_anchors (array of {text, hunk_id}), "
-    "human_must_judge (string array), attention_summary (str), "
+    "human_must_judge (array of {text, severity} where severity is "
+    "suggestion|warning|critical), attention_summary (str), "
     "author_quiz (string array), failure_story (str), "
     "user_facing_blast (object with summary str, change_class one of "
     "behavior|performance|presentation|internal, confidence "
@@ -45,9 +54,15 @@ SYSTEM = (
     "or a hunk_id from HUNKS. Omit (empty string) if you cannot. "
     "Focus on one critical data path and judgments only a human can make. "
     "Do not claim the business logic is correct. "
-    "All human-readable string values (critical_path, human_must_judge, "
-    "attention_summary, author_quiz, failure_story) MUST be written in "
-    "Simplified Chinese."
+    "What NOT to Flag in human_must_judge: theoretical risks that need "
+    "unlikely preconditions; issues in unchanged code this diff does not "
+    "touch; defense-in-depth suggestions when primary defenses look "
+    "adequate; style/naming nitpicks; 'consider library X' advice. "
+    "Only flag judgments that are exploitable, concretely dangerous, or "
+    "need a human product/architecture call. "
+    "All human-readable string values (critical_path, human_must_judge "
+    "text fields, attention_summary, author_quiz, failure_story) MUST be "
+    "written in Simplified Chinese."
 )
 
 
@@ -76,6 +91,7 @@ def build_attention_packet(
     acceptance_criteria: str = "",
     gate_warnings: list[str] | None = None,
     repo_rules: dict[str, Any] | None = None,
+    previous_judges: list[Any] | None = None,
 ) -> dict[str, Any]:
     hunks = parse_hunks(diff.patch or "")
     allowed_hunks = {h.hunk_id for h in hunks}
@@ -96,12 +112,26 @@ def build_attention_packet(
         f"{format_hunks_for_prompt(hunks)}\n\n"
         f"{label}:\n{patch_text}"
     )
+    if criteria:
+        user += (
+            "\n\n本卡规格（acceptance_criteria，不是仓规；只核对本卡目标）：\n"
+            f"{criteria}"
+        )
     if omitted:
         user += "\n\n未放入 Diff 的文件：" + "、".join(omitted) + "。不要写成「变更中不存在」。"
     rules = RepoRules.from_dict(repo_rules)
     block = rules.prompt_block()
     if block:
         user += "\n\n" + block
+    prev_norm = normalize_items(previous_judges or [])
+    if prev_norm:
+        lines = ["上次须人工判断（重审时对照；已修的不要重复抬高严重级）："]
+        for j in prev_norm:
+            if j.get("resolution") == "likely_fixed":
+                continue
+            sev = j.get("severity") or "warning"
+            lines.append(f"- [{sev}] {j['text']}")
+        user += "\n\n" + "\n".join(lines)
     try:
         raw = llm.complete_json(SYSTEM, user)
     except Exception as exc:  # noqa: BLE001 — packet LLM must not stick the card in L4
@@ -116,16 +146,20 @@ def build_attention_packet(
             error=str(exc),
             hunks=hunks,
             repo_rules=repo_rules,
+            previous_judges=previous_judges,
+            acceptance_criteria=criteria,
         )
     gate = _merge_gate(risk)
     mech_blast = build_mechanical_user_blast(diff, risk, mech)
     steps = [str(s) for s in (raw.get("critical_path") or [])]
-    judges = _merge_judges(
+    judges = _finalize_judges(
         list(raw.get("human_must_judge") or []),
-        (list(intent.gaps) if intent and not intent.aligned else [])
-        + list(gate_warnings or [])
-        + rules.judge_items(),
+        intent=intent,
+        gate_warnings=gate_warnings,
+        rules=rules,
+        previous_judges=prev_norm,
     )
+    stance = judge_stance(judges)
     packet = {
         "intent_alignment": intent.to_dict() if intent else None,
         "risk_tier": risk.tier,
@@ -140,6 +174,8 @@ def build_attention_packet(
             hunks,
         ),
         "human_must_judge": judges,
+        "judge_stance": stance,
+        "judge_stance_zh": stance_zh(stance),
         "attention_summary": str(raw.get("attention_summary") or ""),
         "failure_story": sanitize_failure_story(
             raw.get("failure_story"), diff, hunks
@@ -166,8 +202,11 @@ def fallback_attention_packet(
     error: str,
     hunks: list[Any] | None = None,
     repo_rules: dict[str, Any] | None = None,
+    previous_judges: list[Any] | None = None,
+    acceptance_criteria: str = "",
 ) -> dict[str, Any]:
     """Mechanical packet so L4 can still advance when the LLM call dies."""
+    del acceptance_criteria  # reserved for prompt parity; unused in fallback body
     gate = _merge_gate(risk)
     parsed = hunks if hunks is not None else parse_hunks(diff.patch or "")
     mech_blast = build_mechanical_user_blast(diff, risk, mech)
@@ -175,12 +214,14 @@ def fallback_attention_packet(
     steps = [f"阅读 {path}" for path in files] or ["阅读本次净 diff"]
     anchors = backfill_hunk_ids([{"text": step} for step in steps], parsed)
     rules = RepoRules.from_dict(repo_rules)
-    judges = _merge_judges(
-        ["注意力包 LLM 失败，请按读序直接精读 diff。"],
-        (list(intent.gaps) if intent and not intent.aligned else [])
-        + list(gate_warnings or [])
-        + rules.judge_items(),
+    judges = _finalize_judges(
+        [{"text": "注意力包 LLM 失败，请按读序直接精读 diff。", "severity": "warning"}],
+        intent=intent,
+        gate_warnings=gate_warnings,
+        rules=rules,
+        previous_judges=previous_judges,
     )
+    stance = judge_stance(judges)
     return {
         "intent_alignment": intent.to_dict() if intent else None,
         "risk_tier": risk.tier,
@@ -190,6 +231,8 @@ def fallback_attention_packet(
         "critical_path": steps,
         "critical_path_anchors": anchors,
         "human_must_judge": judges,
+        "judge_stance": stance,
+        "judge_stance_zh": stance_zh(stance),
         "attention_summary": "注意力包生成失败，已用机械扫描结果继续。请直接读 diff。",
         "failure_story": "",
         "user_facing_blast": mech_blast.to_dict(),
@@ -201,24 +244,25 @@ def fallback_attention_packet(
     }
 
 
-_MAX_JUDGE = 5
-
-
-def _merge_judges(llm_items: list[Any], intent_gaps: list[str]) -> list[str]:
-    out: list[str] = []
-    seen: set[str] = set()
-    for raw in list(intent_gaps) + list(llm_items):
-        s = str(raw or "").strip()
-        if not s or s in seen:
-            continue
-        # Skip mechanical truncation notes from becoming the only judge items
-        if s.startswith("patch 过长已截断"):
-            continue
-        seen.add(s)
-        out.append(s)
-        if len(out) >= _MAX_JUDGE:
-            break
-    return out
+def _finalize_judges(
+    llm_items: list[Any],
+    *,
+    intent: IntentResult | None,
+    gate_warnings: list[str] | None,
+    rules: RepoRules,
+    previous_judges: list[Any] | None,
+) -> list[dict[str, Any]]:
+    mech = mechanical_from_sources(
+        intent_gaps=(
+            list(intent.gaps) if intent and not intent.aligned else []
+        ),
+        gate_warnings=list(gate_warnings or []),
+        repo_rule_items=rules.judge_items(),
+    )
+    merged = merge_judges(llm_items, mechanical=mech)
+    if previous_judges:
+        return reconcile(previous_judges, merged)
+    return merged
 
 
 def sanitize_failure_story(

@@ -102,8 +102,35 @@ def test_blast_radius_handler_outside_diff():
     assert "src/api/handler.py" in paths
     row = next(e for e in g.entries if e.path == "src/api/handler.py")
     assert row.in_diff is False
-    assert row.symbol == "apply_discount"
+    assert row.type_name == "handler"
+    assert row.kind == "http"
     assert "pkg/util.py" not in paths
+
+
+def test_controller_stem_and_scheduled_job():
+    patch = (
+        "diff --git a/src/jobs/SettleJob.java b/src/jobs/SettleJob.java\n"
+        "--- a/src/jobs/SettleJob.java\n"
+        "+++ b/src/jobs/SettleJob.java\n"
+        "@@ -1,2 +1,6 @@\n"
+        " class SettleJob {\n"
+        "+    @Scheduled(cron = \"0 0 * * * ?\")\n"
+        "+    public void runDaily() {\n"
+        "+        return;\n"
+        "+    }\n"
+    )
+    g = build_read_guide(
+        _diff(files=["src/jobs/SettleJob.java", "src/web/OrderController.java"], patch=patch),
+        _mech(),
+    )
+    kinds = {e.path: e for e in g.entries}
+    assert "src/jobs/SettleJob.java" in kinds
+    job = kinds["src/jobs/SettleJob.java"]
+    assert job.kind == "job"
+    assert job.symbol == "runDaily"
+    assert job.type_name == "SettleJob"
+    ctrl = [r for r in g.read_order if r.path.endswith("OrderController.java")]
+    assert ctrl and ctrl[0].role == "entry"
 
 
 def test_empty_files_skipped():
