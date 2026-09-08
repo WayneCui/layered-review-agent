@@ -263,6 +263,47 @@ def test_map_skips_mid_already_in_changed():
     assert "en0 --> ch1" in m.mermaid
 
 
+def test_isolated_new_class_connected_by_own_refs():
+    patch = (
+        "diff --git a/database/service/CatalogLookupService.java "
+        "b/database/service/CatalogLookupService.java\n"
+        "new file mode 100644\n"
+        "--- /dev/null\n"
+        "+++ b/database/service/CatalogLookupService.java\n"
+        "@@ -0,0 +1,3 @@\n"
+        "+public interface CatalogLookupService {\n"
+        "+}\n"
+        "diff --git a/database/service/impl/CatalogLookupServiceImpl.java "
+        "b/database/service/impl/CatalogLookupServiceImpl.java\n"
+        "new file mode 100644\n"
+        "--- /dev/null\n"
+        "+++ b/database/service/impl/CatalogLookupServiceImpl.java\n"
+        "@@ -0,0 +1,6 @@\n"
+        "+import com.example.catalog.database.mapper.CatalogItemMapper;\n"
+        "+import org.mockito.Mockito;\n"
+        "+public class CatalogLookupServiceImpl\n"
+        "+    implements CatalogLookupService {\n"
+        "+  private CatalogItemMapper catalogItemMapper;\n"
+        "+}\n"
+    )
+    m = build_change_map(
+        _diff(
+            [
+                "database/service/CatalogLookupService.java",
+                "database/service/impl/CatalogLookupServiceImpl.java",
+            ],
+            patch=patch,
+        ),
+        _mech(),
+        entries=[],
+    )
+    assert "ch1 --> ch0" in m.mermaid  # Impl implements the new interface
+    assert "CatalogItemMapper" in m.mermaid
+    assert "Mockito" not in m.mermaid
+    assert "ch1 --> dn" in m.mermaid
+    assert any("无入口可达" in n and "新增类" in n for n in m.notes)
+
+
 def test_empty_files_skipped():
     m = build_change_map(_diff([]), _mech())
     assert m.skipped

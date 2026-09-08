@@ -389,6 +389,22 @@ header {
   border-top: 1px solid #f5f5f4;
 }
 .mermaid-wrap .mermaid { margin: 0; }
+.artifact pre.mermaid { max-height: none; overflow: visible; }
+.map-zoom {
+  position: fixed; inset: 0; z-index: 40;
+  background: rgba(28, 25, 23, 0.5);
+  display: flex; align-items: stretch; justify-content: center;
+}
+.map-zoom-panel {
+  margin: 3vh 3vw; flex: 1; display: flex; flex-direction: column;
+  background: #fffef9; border-radius: 8px; overflow: hidden;
+}
+.map-zoom-head {
+  display: flex; justify-content: flex-end; padding: 8px 12px;
+  border-bottom: 1px solid #e7e2d6;
+}
+.map-zoom-panel .mermaid-wrap { flex: 1; border-top: none; }
+.map-zoom-panel .mermaid svg { max-width: none; }
 .read-order {
   list-style: decimal; margin: 4px 8px 8px 22px; font-size: 12px; color: #57534e;
 }

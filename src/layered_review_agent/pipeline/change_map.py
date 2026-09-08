@@ -6,6 +6,7 @@ One-hop neighbors, inbound HTTP/MQ/job handlers, and one Logic/Service hop.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -22,9 +23,17 @@ from layered_review_agent.pipeline.read_guide import (
 _MAX_CHANGED = 8
 _MAX_UP = 6
 _MAX_DOWN = 6
+_MAX_ISO_DEPS = 6
+_MAX_ISO_DEP_PER_FILE = 3
 _MAX_ENTRIES = 8
 _MAX_MIDS = 6
 _MAX_EDGES = 36
+
+_DIFF_HEADER = re.compile(r"^diff --git a/.+ b/(.+)$")
+_JAVA_IMPORT = re.compile(r"^\+\s*import\s+(?:static\s+)?([\w.]+)\s*;", re.M)
+_PY_FROM_IMPORT = re.compile(r"^\+\s*from\s+([\w.]+)\s+import\s+(.+)$", re.M)
+_VENDOR_ROOTS = {"java", "javax", "jakarta", "org", "net", "reactor", "kotlin", "scala", "io"}
+_VENDOR_PKGS = ("com.google.", "com.fasterxml.", "com.sun.")
 
 
 @dataclass
@@ -123,9 +132,33 @@ def _build(
     for a in anchors:
         connected.update(_reachable_changed(a, changed))
     isolated = [f for f in changed if f not in connected]
+    change_edges: list[tuple[str, str]] = []
+    dep_edges: list[tuple[str, str]] = []
+    iso_deps: list[str] = []
     if isolated:
-        notes.append(f"{len(isolated)} 个改动文件无入口可达（直连或经中间层）。")
-    mermaid = _to_mermaid(anchors, mids, upstream, changed, downstream)
+        sections = _patch_sections(diff.patch or "")
+        for f in isolated:
+            intra, deps = _isolated_outbound(f, sections.get(f, ""), changed)
+            for target in intra:
+                change_edges.append((f, target))
+            for name in deps:
+                dep_edges.append((f, name))
+                if name not in iso_deps and len(iso_deps) < _MAX_ISO_DEPS:
+                    iso_deps.append(name)
+        if change_edges or dep_edges:
+            notes.append(
+                f"{len(isolated)} 个改动文件无入口可达（多为新增类），按文件内引用连出。"
+            )
+        else:
+            notes.append(f"{len(isolated)} 个改动文件无入口可达，也未发现文件内引用。")
+    mech_dn_count = len(downstream)
+    downstream = downstream + [d for d in iso_deps if d not in downstream]
+    mermaid = _to_mermaid(
+        anchors, mids, upstream, changed, downstream,
+        change_edges=change_edges,
+        dep_edges=dep_edges,
+        mech_dn_count=mech_dn_count,
+    )
     return ChangeMap(
         mermaid=mermaid,
         entries=entry_labels,
@@ -334,6 +367,69 @@ def _entry_targets(anchor: EntryAnchor, changed: list[str]) -> list[str]:
     return _reachable_changed(anchor, changed)
 
 
+def _patch_sections(patch: str) -> dict[str, str]:
+    """path -> raw patch body for that file."""
+    sections: dict[str, str] = {}
+    cur = ""
+    buf: list[str] = []
+    for line in (patch or "").splitlines():
+        m = _DIFF_HEADER.match(line)
+        if m:
+            if cur:
+                sections[cur] = "\n".join(buf)
+            cur = m.group(1)
+            buf = []
+        elif cur:
+            buf.append(line)
+    if cur:
+        sections[cur] = "\n".join(buf)
+    return sections
+
+
+def _dep_name(dotted: str) -> str:
+    name = dotted.rsplit(".", 1)[-1].strip()
+    if not name or not name[0].isupper():
+        return ""
+    root = dotted.split(".", 1)[0]
+    if root in _VENDOR_ROOTS or dotted.startswith(_VENDOR_PKGS):
+        return ""
+    return name
+
+
+def _isolated_outbound(
+    path: str, section: str, changed: list[str]
+) -> tuple[list[str], list[str]]:
+    """Truthful outbound refs for a changed file no entry reaches.
+
+    Returns (intra-diff targets, external type names) from added lines only.
+    """
+    added = "\n".join(l[1:] for l in section.splitlines() if l.startswith("+"))
+    if not added.strip():
+        return [], []
+    self_stem = Path(path).stem
+    intra: list[str] = []
+    for other in changed:
+        if other == path:
+            continue
+        stem = Path(other).stem
+        if stem != self_stem and re.search(rf"\b{re.escape(stem)}\b", added):
+            intra.append(other)
+    deps: list[str] = []
+    names = [m.group(1) for m in _JAVA_IMPORT.finditer(section)]
+    for m in _PY_FROM_IMPORT.finditer(section):
+        names.extend(n.strip() for n in m.group(2).split(","))
+    for dotted in names:
+        name = _dep_name(dotted)
+        if not name or name in deps:
+            continue
+        if any(name in _stem_aliases(Path(c).stem) for c in changed):
+            continue  # already an intra-diff edge
+        deps.append(name)
+        if len(deps) >= _MAX_ISO_DEP_PER_FILE:
+            break
+    return intra, deps
+
+
 def _mid_label(mid: dict[str, str]) -> str:
     path = mid.get("path") or ""
     via = mid.get("via") or ""
@@ -372,6 +468,10 @@ def _to_mermaid(
     upstream: list[str],
     changed: list[str],
     downstream: list[str],
+    *,
+    change_edges: list[tuple[str, str]] | None = None,
+    dep_edges: list[tuple[str, str]] | None = None,
+    mech_dn_count: int | None = None,
 ) -> str:
     lines = ["flowchart TB"]
     n = 0
@@ -400,13 +500,18 @@ def _to_mermaid(
     dn_ids = add("dn", downstream, "它依赖", shorten=True)
     ch_by_path = {path: nid for path, nid in zip(changed, ch_ids, strict=False)}
     mid_by_via = {(m.get("via") or "").lower(): nid for m, nid in zip(mids, mid_ids, strict=False)}
+    dn_by_name = {name: nid for name, nid in zip(downstream, dn_ids, strict=False)}
     edges = 0
+    drawn: set[tuple[str, str]] = set()
 
     def link(src: str, dst: str, seen: set[str]) -> None:
         nonlocal edges
-        if not dst or dst in seen or edges >= _MAX_EDGES:
+        if not src or not dst or dst in seen or (src, dst) in drawn:
+            return
+        if edges >= _MAX_EDGES:
             return
         seen.add(dst)
+        drawn.add((src, dst))
         lines.append(f"  {src} --> {dst}")
         edges += 1
 
@@ -429,6 +534,13 @@ def _to_mermaid(
             wanted |= _stem_aliases(str(origin))
         for path in _match_changed(wanted, changed):
             link(nid, ch_by_path.get(path, ""), seen_nid)
+    for src_path, dst_path in change_edges or []:
+        link(ch_by_path.get(src_path, ""), ch_by_path.get(dst_path, ""), set())
+    for src_path, dep in dep_edges or []:
+        link(ch_by_path.get(src_path, ""), dn_by_name.get(dep, ""), set())
+    if mech_dn_count is None:
+        mech_dn_count = len(downstream)
+    mech_dn_ids = dn_ids[:mech_dn_count]
     if up_ids:
         mid_targets = ch_ids[:3]
         for src in up_ids:
@@ -440,7 +552,7 @@ def _to_mermaid(
             if edges >= _MAX_EDGES:
                 break
     for c in ch_ids[:3]:
-        for d in dn_ids:
+        for d in mech_dn_ids:
             if edges >= _MAX_EDGES:
                 break
             lines.append(f"  {c} --> {d}")

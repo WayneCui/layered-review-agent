@@ -11,6 +11,7 @@ createApp({
     const fullDiff = ref(null);
     const diffLoading = ref(false);
     const drawerFull = ref(false);
+    const mapZoom = ref(false);
     const checklist = ref({});
     const recitationTranscript = ref("");
     const specDraft = ref("");
@@ -351,6 +352,7 @@ createApp({
           (rec && rec.payload && rec.payload.transcript) || "";
         fullDiff.value = null;
         drawerFull.value = false;
+        mapZoom.value = false;
         await nextTick();
         await renderMermaid();
       } catch (e) {
@@ -1034,6 +1036,12 @@ createApp({
       );
     }
 
+    async function openMapZoom() {
+      mapZoom.value = true;
+      await nextTick();
+      await renderMermaid();
+    }
+
     async function openFullDiff() {
       if (!detail.value) return;
       const box = document.getElementById("full-diff-details");
@@ -1124,6 +1132,7 @@ createApp({
       fullDiff,
       diffLoading,
       drawerFull,
+      mapZoom,
       checklist,
       recitationTranscript,
       specDraft,
@@ -1181,6 +1190,7 @@ createApp({
       omittedFiles,
       hasBriefing,
       openFullDiff,
+      openMapZoom,
       onCodeViewToggle,
       mechEmpty,
       coverageClass,
