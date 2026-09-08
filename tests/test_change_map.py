@@ -89,6 +89,34 @@ def test_in_diff_http_method_on_map():
     assert any("create_order" in e for e in m.entries)
 
 
+def test_entry_edge_follows_seed_not_first_changed(tmp_path: Path):
+    from layered_review_agent.pipeline.read_guide import EntryAnchor
+
+    m = build_change_map(
+        _diff(
+            [
+                "chat/logic/ChatHistoryLogService.java",
+                "chat/logic/ChatQueryService.java",
+                "catalog/logic/CatalogDetailService.java",
+            ]
+        ),
+        _mech(),
+        entries=[
+            EntryAnchor(
+                kind="http",
+                kind_zh="HTTP",
+                path="catalog/controller/CatalogController.java",
+                symbol="detail",
+                type_name="CatalogController",
+                seed="CatalogDetailService",
+            )
+        ],
+    )
+    assert "CatalogController.detail" in m.mermaid
+    assert "en0 --> ch3" in m.mermaid
+    assert "en0 --> ch1" not in m.mermaid
+
+
 def test_empty_files_skipped():
     m = build_change_map(_diff([]), _mech())
     assert m.skipped

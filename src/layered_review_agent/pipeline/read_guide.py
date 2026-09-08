@@ -16,9 +16,9 @@ from layered_review_agent.git_source.search import list_matching_files
 from layered_review_agent.pipeline.mech_scan import MechFindings
 
 _MAX_ORDER = 12
-_MAX_ENTRIES = 4
+_MAX_ENTRIES = 8
 _MAX_SYMBOLS = 3
-_MAX_SEARCH_SYMS = 8
+_MAX_SEARCH_SYMS = 16
 
 _GIT_B = re.compile(r"^diff --git a/.+ b/(.+)$")
 _HTTP_DECO = re.compile(
@@ -28,6 +28,23 @@ _HTTP_DECO = re.compile(
     r"|(?:app|router)\.(?:get|post|put|patch|delete)\s*\(",
     re.I,
 )
+# Class-level @RestController is not a handler. Method mappings / listeners are.
+_METHOD_DECO = re.compile(
+    r"@(?:app|router|bp|api)\.(?:get|post|put|patch|delete|route|api_route)\b"
+    r"|@(?:Get|Post|Put|Patch|Delete|GetMapping|PostMapping|"
+    r"PutMapping|DeleteMapping|PatchMapping|RequestMapping|"
+    r"KafkaListener|RabbitListener|RabbitHandler|JmsListener|"
+    r"RocketMQMessageListener|EventListener|MessageMapping|SubscribeMapping|"
+    r"Scheduled|Schedules|Cron|XxlJob|JobHandler)\b"
+    r"|@click\.|@app\.task\b|@shared_task\b"
+    r"|(?:app|router)\.(?:get|post|put|patch|delete)\s*\(",
+    re.I,
+)
+_INJECT_FIELD = re.compile(
+    r"(?:private|protected|public)\s+(?:static\s+)?(?:final\s+)?"
+    r"(\w+)\s+(\w+)\s*[;=]",
+)
+_CLASS_ENTRY = re.compile(r"@(?:RestController|Controller)\b")
 _RPC_HIT = re.compile(r"\brpc\s+\w+|@grpc\.|ImplBase\b", re.I)
 _MSG_HIT = re.compile(
     r"@(?:KafkaListener|RabbitListener|RabbitHandler|JmsListener|"
@@ -139,6 +156,7 @@ class EntryAnchor:
     path: str
     symbol: str = ""
     type_name: str = ""
+    seed: str = ""
     evidence: str = ""
     in_diff: bool = False
     hunk_id: str = ""
@@ -150,6 +168,7 @@ class EntryAnchor:
             "path": self.path,
             "symbol": self.symbol,
             "type_name": self.type_name,
+            "seed": self.seed,
             "evidence": self.evidence,
             "in_diff": self.in_diff,
             "hunk_id": self.hunk_id,
@@ -287,6 +306,7 @@ def _entries(
                     kind_zh=_KIND_ZH[kind if kind != "unknown" else "http"],
                     path=path,
                     symbol=_handler_symbol(blob),
+                    seed=Path(path).stem,
                     evidence=_in_diff_evidence(path, blob),
                     in_diff=True,
                     hunk_id=first_hunk.get(path, ""),
@@ -305,49 +325,142 @@ def _entries(
             if _role(path, blob) != "entry":
                 continue
             kind = _kind(path, blob)
-            add(
-                _fill_type(
-                    EntryAnchor(
-                        kind=kind if kind != "unknown" else "http",
-                        kind_zh=_KIND_ZH[kind if kind != "unknown" else "http"],
-                        path=path,
-                        symbol=_handler_in_text(blob),
-                        evidence=f"调用了本次改动的 {called}" if called else "调用了本次改动的符号",
-                        in_diff=False,
-                    ),
-                    blob,
-                )
-            )
-
-    added = extract_added_symbols(diff.patch or "")
-    if repo:
-        for sym in added[:_MAX_SEARCH_SYMS]:
-            if len(found) >= _MAX_ENTRIES:
-                break
-            hits = list_matching_files(repo, rf"\b{re.escape(sym)}\s*\(", max_files=8)
-            for path in hits:
-                if path in changed or _role(path, "") != "entry":
-                    continue
-                blob = _read_head(repo, path)
-                if _role(path, blob) != "entry":
-                    continue
-                kind = _kind(path, blob)
+            methods = _handlers_using_seed(blob, called) or [""]
+            for method in methods:
                 add(
                     _fill_type(
                         EntryAnchor(
                             kind=kind if kind != "unknown" else "http",
                             kind_zh=_KIND_ZH[kind if kind != "unknown" else "http"],
                             path=path,
-                            symbol=_handler_in_text(blob),
-                            evidence=f"入口层调用了新增符号 {sym}",
+                            symbol=method,
+                            seed=called,
+                            evidence=f"调用了本次改动的 {called}" if called else "调用了本次改动的符号",
                             in_diff=False,
                         ),
                         blob,
                     )
                 )
 
+    added = extract_added_symbols(diff.patch or "")
+    extras: list[EntryAnchor] = []
+    if repo:
+        for sym in added[:_MAX_SEARCH_SYMS]:
+            hits = list_matching_files(repo, rf"\b{re.escape(sym)}\s*\(", max_files=8)
+            for path in hits:
+                extras.extend(
+                    _anchors_for_seed(
+                        repo, path, changed, seed=sym, why=f"入口层调用了新增符号 {sym}"
+                    )
+                )
+
+        for seed in _changed_type_seeds(files):
+            hits = list_matching_files(repo, rf"\b{re.escape(seed)}\b", max_files=16)
+            for path in hits:
+                extras.extend(
+                    _anchors_for_seed(
+                        repo,
+                        path,
+                        changed,
+                        seed=seed,
+                        why=f"入口注入/引用了本次改动的 {seed}",
+                    )
+                )
+
+    for row in extras:
+        if row is None:
+            continue
+        add(row)
+
     found.sort(key=lambda e: (not e.in_diff, e.path, e.symbol))
-    return found[:_MAX_ENTRIES]
+    return _prefer_unique_paths(found, _MAX_ENTRIES)
+
+
+def _changed_type_seeds(files: list[str]) -> list[str]:
+    """File stems of changed impl types (+ Impl strip, Java I* interface)."""
+    out: list[str] = []
+    seen: set[str] = set()
+    for path in files:
+        if is_test_path(path) or is_doc_path(path):
+            continue
+        stem = Path(path).stem
+        if not stem or len(stem) < 3:
+            continue
+        for name in _type_aliases(stem):
+            if name.lower() in seen:
+                continue
+            seen.add(name.lower())
+            out.append(name)
+            if len(out) >= _MAX_SEARCH_SYMS:
+                return out
+    return out
+
+
+def _type_aliases(stem: str) -> list[str]:
+    names = [stem]
+    if stem.endswith("Impl") and len(stem) > 4:
+        names.append(stem[:-4])
+    extra: list[str] = []
+    for name in names:
+        if name.startswith("I") and len(name) > 2 and name[1].isupper():
+            extra.append(name[1:])
+        else:
+            extra.append("I" + name)
+    for name in extra:
+        if name not in names:
+            names.append(name)
+    return names
+
+
+def _anchors_for_seed(
+    repo: Path,
+    path: str,
+    changed: set[str],
+    *,
+    seed: str,
+    why: str,
+) -> list[EntryAnchor]:
+    if not path or path in changed or is_test_path(path):
+        return []
+    blob = _read_head(repo, path)
+    if _role(path, blob) != "entry":
+        return []
+    kind = _kind(path, blob)
+    if kind == "unknown":
+        kind = "http"
+    methods = _handlers_using_seed(blob, seed)
+    if not methods:
+        return []
+    rows: list[EntryAnchor] = []
+    for method in methods:
+        rows.append(
+            _fill_type(
+                EntryAnchor(
+                    kind=kind,
+                    kind_zh=_KIND_ZH[kind],
+                    path=path,
+                    symbol=method,
+                    seed=seed,
+                    evidence=why,
+                    in_diff=False,
+                ),
+                blob,
+            )
+        )
+    return rows
+
+
+def _prefer_unique_paths(rows: list[EntryAnchor], limit: int) -> list[EntryAnchor]:
+    first: list[EntryAnchor] = []
+    more: list[EntryAnchor] = []
+    seen_path: set[str] = set()
+    for row in rows:
+        if row.path not in seen_path:
+            seen_path.add(row.path)
+            first.append(row)
+        else:
+            more.append(row)
+    return (first + more)[:limit]
 
 
 def _role(path: str, blob: str) -> str:
@@ -362,7 +475,7 @@ def _role(path: str, blob: str) -> str:
         return "test"
     if Path(n).suffix.lower() in _OTHER_SUFFIX or stem in _OTHER_NAMES:
         return "other"
-    if _looks_entry_path(n, parts, stem) or _kind(path, blob) != "unknown":
+    if _looks_entry_path(n, parts, stem) or _CLASS_ENTRY.search(blob or ""):
         return "entry"
     return "impl"
 
@@ -476,7 +589,7 @@ def _handler_symbol(blob: str) -> str:
     for i, line in enumerate(lines):
         if not line.startswith("+") or line.startswith("+++"):
             continue
-        if not _has_entry_deco(line):
+        if not _METHOD_DECO.search(line):
             continue
         rest = "\n".join(lines[i : i + 8])
         m = _NEXT_DEF.search(rest) or _ANY_DEF.search(rest)
@@ -489,13 +602,64 @@ def _handler_symbol(blob: str) -> str:
 def _handler_in_text(blob: str) -> str:
     lines = (blob or "").splitlines()
     for i, line in enumerate(lines):
-        if not _has_entry_deco(line):
+        if not _METHOD_DECO.search(line):
             continue
         rest = "\n".join(lines[i : i + 8])
         m = _ANY_DEF.search(rest) or _NEXT_DEF.search(rest)
         if m:
             return next((g for g in m.groups() if g), "")
     return ""
+
+
+def _injected_field_names(blob: str, seed: str) -> list[str]:
+    aliases = set(_type_aliases(seed))
+    names: list[str] = []
+    for typ, name in _INJECT_FIELD.findall(blob or ""):
+        if typ in aliases and name not in names:
+            names.append(name)
+    return names
+
+
+def _method_name_after(lines: list[str], start: int) -> str:
+    rest = "\n".join(lines[start : start + 8])
+    m = _ANY_DEF.search(rest) or _NEXT_DEF.search(rest)
+    if not m:
+        return ""
+    name = next((g for g in m.groups() if g), "")
+    if name in {"class", "interface", "enum"}:
+        return ""
+    return name
+
+
+def _handlers_using_seed(blob: str, seed: str) -> list[str]:
+    """Handler methods that call an injected field of ``seed``, not the first mapping."""
+    if not blob or not seed:
+        return []
+    fields = _injected_field_names(blob, seed)
+    needles = [f"{name}." for name in fields] if fields else []
+    if seed and not needles:
+        # method body names the type (rare) — still skip field declarations
+        needles = []
+    lines = blob.splitlines()
+    current = ""
+    hits: list[str] = []
+    for i, line in enumerate(lines):
+        if _METHOD_DECO.search(line):
+            current = _method_name_after(lines, i)
+            continue
+        if not current:
+            continue
+        if fields and any(n in line for n in needles):
+            if current not in hits:
+                hits.append(current)
+            continue
+        if not fields and re.search(rf"\b{re.escape(seed)}\b", line):
+            stripped = line.strip()
+            if stripped.startswith("import ") or _INJECT_FIELD.search(line):
+                continue
+            if current not in hits:
+                hits.append(current)
+    return hits
 
 
 def _class_in_text(blob: str) -> str:
@@ -505,7 +669,8 @@ def _class_in_text(blob: str) -> str:
 
 def _fill_type(row: EntryAnchor, blob: str) -> EntryAnchor:
     row.type_name = row.type_name or _class_in_text(blob) or Path(row.path).stem
-    if not row.symbol:
+    # Never invent a method from the first @PostMapping when we were matching a seed.
+    if not row.symbol and not row.seed:
         row.symbol = _handler_in_text(blob) or _handler_symbol(blob)
     return row
 

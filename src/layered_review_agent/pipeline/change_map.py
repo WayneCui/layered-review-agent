@@ -17,8 +17,8 @@ from layered_review_agent.pipeline.read_guide import EntryAnchor, find_entry_anc
 _MAX_CHANGED = 8
 _MAX_UP = 6
 _MAX_DOWN = 6
-_MAX_ENTRIES = 4
-_MAX_EDGES = 16
+_MAX_ENTRIES = 8
+_MAX_EDGES = 36
 
 
 @dataclass
@@ -93,7 +93,7 @@ def _build(
         notes.append(f"变更文件只显示 {_MAX_CHANGED} 个，另有 {extra} 个未画出。")
     if not entry_labels:
         notes.append("未找到入口级类/方法，只画一跳邻居。")
-    mermaid = _to_mermaid(entry_labels, upstream, changed, downstream)
+    mermaid = _to_mermaid(anchors[:_MAX_ENTRIES], upstream, changed, downstream)
     return ChangeMap(
         mermaid=mermaid,
         entries=entry_labels,
@@ -123,6 +123,7 @@ def _coerce_entries(
                     path=str(raw.get("path") or ""),
                     symbol=str(raw.get("symbol") or ""),
                     type_name=str(raw.get("type_name") or ""),
+                    seed=str(raw.get("seed") or ""),
                     evidence=str(raw.get("evidence") or ""),
                     in_diff=bool(raw.get("in_diff")),
                     hunk_id=str(raw.get("hunk_id") or ""),
@@ -157,8 +158,31 @@ def _esc(text: str) -> str:
     return text.replace('"', "'").replace("\n", " ").replace("]", ")")[:56]
 
 
+def _stem_aliases(stem: str) -> set[str]:
+    names = {stem}
+    if stem.endswith("Impl") and len(stem) > 4:
+        names.add(stem[:-4])
+    extra: set[str] = set()
+    for name in names:
+        if name.startswith("I") and len(name) > 2 and name[1].isupper():
+            extra.add(name[1:])
+        else:
+            extra.add("I" + name)
+    return names | extra
+
+
+def _entry_targets(anchor: EntryAnchor, changed: list[str]) -> list[str]:
+    if anchor.in_diff and anchor.path in changed:
+        return [anchor.path]
+    seed = (anchor.seed or "").strip()
+    if not seed:
+        return []
+    wanted = _stem_aliases(seed)
+    return [f for f in changed if _stem_aliases(Path(f).stem) & wanted]
+
+
 def _to_mermaid(
-    entries: list[str],
+    anchors: list[EntryAnchor],
     upstream: list[str],
     changed: list[str],
     downstream: list[str],
@@ -181,20 +205,31 @@ def _to_mermaid(
         lines.append("  end")
         return ids
 
-    en_ids = add("en", entries, "入口", shorten=False)
+    entry_labels = [a.label() for a in anchors]
+    en_ids = add("en", entry_labels, "入口", shorten=False)
     up_ids = add("up", upstream, "谁在用", shorten=True)
     ch_ids = add("ch", changed, "本次改动", shorten=True)
     dn_ids = add("dn", downstream, "它依赖", shorten=True)
+    ch_by_path = {path: nid for path, nid in zip(changed, ch_ids, strict=False)}
     edges = 0
-    targets = ch_ids[:3] if len(ch_ids) > 3 else ch_ids
-    for src in en_ids + up_ids:
-        for c in targets:
+    for src, anchor in zip(en_ids, anchors, strict=False):
+        targets = _entry_targets(anchor, changed)
+        for path in targets:
+            nid = ch_by_path.get(path)
+            if not nid or edges >= _MAX_EDGES:
+                continue
+            lines.append(f"  {src} --> {nid}")
+            edges += 1
+    if up_ids:
+        mid_targets = ch_ids[:3]
+        for src in up_ids:
+            for c in mid_targets:
+                if edges >= _MAX_EDGES:
+                    break
+                lines.append(f"  {src} --> {c}")
+                edges += 1
             if edges >= _MAX_EDGES:
                 break
-            lines.append(f"  {src} --> {c}")
-            edges += 1
-        if edges >= _MAX_EDGES:
-            break
     for c in ch_ids[:3]:
         for d in dn_ids:
             if edges >= _MAX_EDGES:

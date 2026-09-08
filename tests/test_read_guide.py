@@ -133,6 +133,121 @@ def test_controller_stem_and_scheduled_job():
     assert ctrl and ctrl[0].role == "entry"
 
 
+def test_entry_from_injected_type_outside_diff(tmp_path: Path):
+    """Controllers that inject ChatQueryService are entries even with empty blast."""
+    repo = tmp_path / "app"
+    (repo / "chat" / "logic").mkdir(parents=True)
+    (repo / "chat" / "controller").mkdir(parents=True)
+    (repo / "chat" / "logic" / "ChatQueryService.java").write_text(
+        "public class ChatQueryService {\n  public void query() {}\n}\n",
+        encoding="utf-8",
+    )
+    (repo / "chat" / "controller" / "ChatController.java").write_text(
+        "@RestController\n"
+        "public class ChatController {\n"
+        "  private ChatQueryService chatQueryService;\n"
+        "  @GetMapping(\"/q\")\n"
+        "  public void ask() { chatQueryService.query(); }\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    (repo / "chat" / "logic" / "Other.java").write_text("class Other {}\n", encoding="utf-8")
+    g = build_read_guide(
+        DiffSummary(
+            repo_path=repo,
+            repo_name="app",
+            base_ref="HEAD",
+            head_ref="HEAD",
+            mode="dirty",
+            title="t",
+            files=["chat/logic/ChatQueryService.java"],
+            patch="",
+        ),
+        _mech(),
+    )
+    paths = [e.path for e in g.entries]
+    assert "chat/controller/ChatController.java" in paths
+    row = next(e for e in g.entries if "ChatController" in e.path)
+    assert row.kind == "http"
+    assert row.in_diff is False
+    assert "ChatQueryService" in row.evidence
+    assert row.symbol == "ask"
+
+
+def test_handler_is_method_that_uses_seed_not_first_mapping(tmp_path: Path):
+    repo = tmp_path / "app"
+    (repo / "knowledge" / "logic").mkdir(parents=True)
+    (repo / "knowledge" / "controller").mkdir(parents=True)
+    (repo / "knowledge" / "logic" / "CatalogDetailService.java").write_text(
+        "public class CatalogDetailService {}\n", encoding="utf-8"
+    )
+    (repo / "knowledge" / "controller" / "CatalogController.java").write_text(
+        "@RestController\n"
+        "public class CatalogController {\n"
+        "  private CatalogQueryService queryService;\n"
+        "  private CatalogDetailService detailService;\n"
+        "  @PostMapping(\"/recent\")\n"
+        "  public void recent() { queryService.listRecent(); }\n"
+        "  @PostMapping(\"/detail\")\n"
+        "  public void detail() { detailService.getDetail(); }\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    g = build_read_guide(
+        DiffSummary(
+            repo_path=repo,
+            repo_name="app",
+            base_ref="HEAD",
+            head_ref="HEAD",
+            mode="dirty",
+            title="t",
+            files=["catalog/logic/CatalogDetailService.java"],
+            patch="",
+        ),
+        _mech(),
+    )
+    rows = [e for e in g.entries if e.path.endswith("CatalogController.java")]
+    assert rows
+    assert {e.symbol for e in rows} == {"detail"}
+    assert "recent" not in {e.symbol for e in rows}
+
+
+def test_interface_prefix_finds_listener(tmp_path: Path):
+    repo = tmp_path / "app"
+    (repo / "database" / "impl").mkdir(parents=True)
+    (repo / "start" / "listener").mkdir(parents=True)
+    (repo / "database" / "impl" / "CatalogItemServiceImpl.java").write_text(
+        "public class CatalogItemServiceImpl implements ICatalogItemService {}\n",
+        encoding="utf-8",
+    )
+    (repo / "start" / "listener" / "FeedbackListener.java").write_text(
+        "@Component\n"
+        "public class FeedbackListener {\n"
+        "  private ICatalogItemService catalogItemService;\n"
+        "  @EventListener\n"
+        "  public void handleFeedbackEvent() { catalogItemService.getById(1); }\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    g = build_read_guide(
+        DiffSummary(
+            repo_path=repo,
+            repo_name="app",
+            base_ref="HEAD",
+            head_ref="HEAD",
+            mode="dirty",
+            title="t",
+            files=["database/impl/CatalogItemServiceImpl.java"],
+            patch="",
+        ),
+        _mech(),
+    )
+    rows = [e for e in g.entries if "FeedbackListener" in e.path]
+    assert rows
+    assert rows[0].kind == "message"
+    assert rows[0].symbol == "handleFeedbackEvent"
+
+
 def test_empty_files_skipped():
     g = build_read_guide(_diff(files=[]), _mech())
     assert g.skipped

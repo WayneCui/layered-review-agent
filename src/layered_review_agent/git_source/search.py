@@ -96,6 +96,10 @@ def _rel(root: Path, raw: str) -> str:
 
 
 def definition_pattern(symbol: str) -> str:
-    """Regex: def/function/fn/class/fun … ``symbol`` (rg and git grep -E)."""
+    """Regex: def/function/fn/class/fun or Java-like ``Type name(``."""
     name = re.escape(symbol)
-    return rf"(def|function|fn|class|interface|enum|fun)\s+{name}\b"
+    return (
+        rf"(def|function|fn|class|interface|enum|fun)\s+{name}\b"
+        rf"|(?:public|protected|private|static|final|default|abstract|"
+        rf"synchronized|native|void|[\w.]+(?:<[^>\n]+>)?)\s+{name}\s*\("
+    )

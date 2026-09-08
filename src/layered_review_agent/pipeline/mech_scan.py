@@ -43,6 +43,34 @@ _GENERIC = {
     "log",
     "error",
 }
+_MOCKITO = {
+    "any",
+    "anystring",
+    "anyint",
+    "anylong",
+    "anyboolean",
+    "anylists",
+    "anymap",
+    "eq",
+    "when",
+    "given",
+    "verify",
+    "mock",
+    "spy",
+    "thenreturn",
+    "thenthrow",
+    "doreturn",
+    "dothrow",
+    "donothing",
+    "argumentcaptor",
+    "extendwith",
+    "assertthat",
+    "asserttrue",
+    "assertfalse",
+    "assertequals",
+    "assertnotnull",
+    "assertj",
+}
 _KEYWORDS = {
     "if",
     "for",
@@ -203,7 +231,8 @@ def _unresolved_calls(
         name = m.group(1)
         if name in seen or name in defined:
             continue
-        if name.lower() in _KEYWORDS or name.lower() in _GENERIC:
+        low = name.lower()
+        if low in _KEYWORDS or low in _GENERIC or low in _MOCKITO:
             continue
         seen.add(name)
         files = list_matching_files(repo, definition_pattern(name), max_files=1)
