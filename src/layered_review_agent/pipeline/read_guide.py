@@ -17,6 +17,8 @@ from layered_review_agent.pipeline.mech_scan import MechFindings
 
 _MAX_ORDER = 12
 _MAX_ENTRIES = 8
+_MAX_ENTRY_PATHS = 8
+_MAX_MID_SEEDS = 6
 _MAX_SYMBOLS = 3
 _MAX_SEARCH_SYMS = 16
 
@@ -157,6 +159,8 @@ class EntryAnchor:
     symbol: str = ""
     type_name: str = ""
     seed: str = ""
+    methods: list[str] = field(default_factory=list)
+    seeds: list[str] = field(default_factory=list)
     evidence: str = ""
     in_diff: bool = False
     hunk_id: str = ""
@@ -169,18 +173,27 @@ class EntryAnchor:
             "symbol": self.symbol,
             "type_name": self.type_name,
             "seed": self.seed,
+            "methods": list(self.methods),
+            "seeds": list(self.seeds),
             "evidence": self.evidence,
             "in_diff": self.in_diff,
             "hunk_id": self.hunk_id,
         }
 
     def label(self) -> str:
-        """HTTP OrderController.create_order — class and method when known."""
+        """HTTP ChatController · 4 — class first; methods inside the node."""
         cls = self.type_name or Path(self.path).stem
         kind = self.kind_zh or _KIND_ZH.get(self.kind, "入口")
-        if self.symbol and self.symbol != cls:
-            return f"{kind} {cls}.{self.symbol}"
-        return f"{kind} {cls}"
+        names = [m for m in self.methods if m] or ([self.symbol] if self.symbol and self.symbol != cls else [])
+        if not names:
+            return f"{kind} {cls}"
+        if len(names) == 1:
+            return f"{kind} {cls}.{names[0]}"
+        shown = ", ".join(names[:8])
+        extra = len(names) - min(len(names), 8)
+        if extra > 0:
+            shown += f" +{extra}"
+        return f"{kind} {cls} · {len(names)}<br/>{shown}"
 
 
 @dataclass
@@ -345,6 +358,8 @@ def _entries(
     added = extract_added_symbols(diff.patch or "")
     extras: list[EntryAnchor] = []
     if repo:
+        mid_seeds: list[tuple[str, str]] = []
+        seen_mid: set[str] = set()
         for sym in added[:_MAX_SEARCH_SYMS]:
             hits = list_matching_files(repo, rf"\b{re.escape(sym)}\s*\(", max_files=8)
             for path in hits:
@@ -356,6 +371,7 @@ def _entries(
 
         for seed in _changed_type_seeds(files):
             hits = list_matching_files(repo, rf"\b{re.escape(seed)}\b", max_files=16)
+            mid_hits: list[str] = []
             for path in hits:
                 extras.extend(
                     _anchors_for_seed(
@@ -363,7 +379,32 @@ def _entries(
                         path,
                         changed,
                         seed=seed,
+                        edge_seed=seed,
                         why=f"入口注入/引用了本次改动的 {seed}",
+                    )
+                )
+                if _is_mid_injector(repo, path, changed, seed):
+                    mid_hits.append(path)
+            for mid_path in mid_hits:
+                if len(mid_seeds) >= _MAX_MID_SEEDS:
+                    break
+                mid_stem = Path(mid_path).stem
+                if mid_stem.lower() in seen_mid:
+                    continue
+                seen_mid.add(mid_stem.lower())
+                mid_seeds.append((mid_stem, seed))
+
+        for mid_stem, origin in mid_seeds:
+            hits = list_matching_files(repo, rf"\b{re.escape(mid_stem)}\b", max_files=12)
+            for path in hits:
+                extras.extend(
+                    _anchors_for_seed(
+                        repo,
+                        path,
+                        changed,
+                        seed=mid_stem,
+                        edge_seed=origin,
+                        why=f"经 {mid_stem} 上溯到入口",
                     )
                 )
 
@@ -373,7 +414,7 @@ def _entries(
         add(row)
 
     found.sort(key=lambda e: (not e.in_diff, e.path, e.symbol))
-    return _prefer_unique_paths(found, _MAX_ENTRIES)
+    return _cap_by_path(found, _MAX_ENTRY_PATHS)
 
 
 def _changed_type_seeds(files: list[str]) -> list[str]:
@@ -419,6 +460,7 @@ def _anchors_for_seed(
     *,
     seed: str,
     why: str,
+    edge_seed: str = "",
 ) -> list[EntryAnchor]:
     if not path or path in changed or is_test_path(path):
         return []
@@ -431,6 +473,7 @@ def _anchors_for_seed(
     methods = _handlers_using_seed(blob, seed)
     if not methods:
         return []
+    edge = edge_seed or seed
     rows: list[EntryAnchor] = []
     for method in methods:
         rows.append(
@@ -440,7 +483,7 @@ def _anchors_for_seed(
                     kind_zh=_KIND_ZH[kind],
                     path=path,
                     symbol=method,
-                    seed=seed,
+                    seed=edge,
                     evidence=why,
                     in_diff=False,
                 ),
@@ -450,26 +493,50 @@ def _anchors_for_seed(
     return rows
 
 
-def _prefer_unique_paths(rows: list[EntryAnchor], limit: int) -> list[EntryAnchor]:
-    first: list[EntryAnchor] = []
-    more: list[EntryAnchor] = []
-    seen_path: set[str] = set()
+_MID_STEM_END = ("logic", "service", "facade", "manager")
+
+
+def _looks_mid_injector(path: str) -> bool:
+    stem = Path(path).stem.lower().replace("-", "").replace("_", "")
+    return any(stem.endswith(s) for s in _MID_STEM_END)
+
+
+def _is_mid_injector(repo: Path, path: str, changed: set[str], seed: str) -> bool:
+    if not path or path in changed or is_test_path(path) or is_doc_path(path):
+        return False
+    if not _looks_mid_injector(path):
+        return False
+    blob = _read_head(repo, path)
+    if _role(path, blob) == "entry":
+        return False
+    return bool(_injected_field_names(blob, seed))
+
+
+def _cap_by_path(rows: list[EntryAnchor], max_paths: int) -> list[EntryAnchor]:
+    """Keep every method on the first ``max_paths`` entry files."""
+    allowed: list[str] = []
+    seen: set[str] = set()
     for row in rows:
-        if row.path not in seen_path:
-            seen_path.add(row.path)
-            first.append(row)
-        else:
-            more.append(row)
-    return (first + more)[:limit]
+        if row.path in seen:
+            continue
+        seen.add(row.path)
+        allowed.append(row.path)
+        if len(allowed) >= max_paths:
+            break
+    keep = set(allowed)
+    return [row for row in rows if row.path in keep]
 
 
 def _role(path: str, blob: str) -> str:
     n = path.replace("\\", "/").lower()
     stem = Path(n).stem
+    raw_stem = Path(str(path).replace("\\", "/")).stem
     parts = {p.lower() for p in Path(n).parts}
     if stem.startswith("test_") or stem.endswith("_test") or stem.endswith(".test"):
         return "test"
     if stem.endswith("_spec") or stem.endswith(".spec") or n.endswith(".test.js"):
+        return "test"
+    if raw_stem.endswith(("Test", "Tests", "IT", "Spec")):
         return "test"
     if parts & _TEST_DIR:
         return "test"
@@ -636,7 +703,10 @@ def _handlers_using_seed(blob: str, seed: str) -> list[str]:
     if not blob or not seed:
         return []
     fields = _injected_field_names(blob, seed)
-    needles = [f"{name}." for name in fields] if fields else []
+    needles: list[str] = []
+    for name in fields:
+        needles.append(f"{name}.")
+        needles.append(f"{name}::")
     if seed and not needles:
         # method body names the type (rare) — still skip field declarations
         needles = []

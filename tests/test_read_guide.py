@@ -248,6 +248,51 @@ def test_interface_prefix_finds_listener(tmp_path: Path):
     assert rows[0].symbol == "handleFeedbackEvent"
 
 
+def test_two_hop_via_logic_reaches_job(tmp_path: Path):
+    repo = tmp_path / "app"
+    (repo / "database" / "impl").mkdir(parents=True)
+    (repo / "chat" / "logic").mkdir(parents=True)
+    (repo / "chat" / "controller" / "job").mkdir(parents=True)
+    (repo / "database" / "impl" / "CatalogItemServiceImpl.java").write_text(
+        "public class CatalogItemServiceImpl implements ICatalogItemService {}\n",
+        encoding="utf-8",
+    )
+    (repo / "chat" / "logic" / "NotifyLogic.java").write_text(
+        "public class NotifyLogic {\n"
+        "  private ICatalogItemService catalogItemService;\n"
+        "  public void handleFeedback() { catalogItemService.getById(1); }\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    (repo / "chat" / "controller" / "job" / "NotifyJob.java").write_text(
+        "@RestController\n"
+        "public class NotifyJob {\n"
+        "  private NotifyLogic notifyLogic;\n"
+        "  @PostMapping(\"/feedback/handle\")\n"
+        "  public void handleFeedback() { notifyLogic::handleFeedback; }\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    g = build_read_guide(
+        DiffSummary(
+            repo_path=repo,
+            repo_name="app",
+            base_ref="HEAD",
+            head_ref="HEAD",
+            mode="dirty",
+            title="t",
+            files=["database/impl/CatalogItemServiceImpl.java"],
+            patch="",
+        ),
+        _mech(),
+    )
+    rows = [e for e in g.entries if "NotifyJob" in e.path]
+    assert rows
+    assert rows[0].symbol == "handleFeedback"
+    assert rows[0].seed == "ICatalogItemService"
+    assert not any("NotifyLogic" in e.path for e in g.entries)
+
+
 def test_empty_files_skipped():
     g = build_read_guide(_diff(files=[]), _mech())
     assert g.skipped

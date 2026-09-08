@@ -12,7 +12,12 @@ from typing import Any
 
 from layered_review_agent.git_source.diff import DiffSummary
 from layered_review_agent.pipeline.mech_scan import MechFindings
-from layered_review_agent.pipeline.read_guide import EntryAnchor, find_entry_anchors
+from layered_review_agent.pipeline.read_guide import (
+    EntryAnchor,
+    find_entry_anchors,
+    is_doc_path,
+    is_test_path,
+)
 
 _MAX_CHANGED = 8
 _MAX_UP = 6
@@ -64,21 +69,30 @@ def _build(
     mech: MechFindings,
     entries: list[EntryAnchor] | list[dict[str, Any]] | None,
 ) -> ChangeMap:
-    changed_files = [str(p) for p in (diff.files or []) if str(p).strip()]
-    changed = changed_files[:_MAX_CHANGED]
-    changed_set = set(changed_files)
-    if not changed:
+    all_files = [str(p) for p in (diff.files or []) if str(p).strip()]
+    prod = [f for f in all_files if not is_test_path(f) and not is_doc_path(f)]
+    changed = prod[:_MAX_CHANGED]
+    changed_set = set(all_files)
+    if not all_files:
         return ChangeMap(skipped=True, reason="no_files", notes=["没有变更文件"])
+    if not changed:
+        return ChangeMap(
+            skipped=True,
+            reason="tests_only",
+            notes=["本次改动只有测试或文档，定位图不画。"],
+        )
 
-    anchors = _coerce_entries(entries, diff, mech)
-    entry_labels = _unique([a.label() for a in anchors], _MAX_ENTRIES)
+    anchors = _collapse_by_path(_coerce_entries(entries, diff, mech))[:_MAX_ENTRIES]
+    entry_labels = [a.label().replace("<br/>", " · ") for a in anchors]
     entry_paths = {a.path for a in anchors}
     upstream = _unique(
         [
             f
             for row in (mech.blast_radius or [])
             for f in (row.get("sample_files") or [])
-            if f not in changed_set and f not in entry_paths
+            if f not in changed_set
+            and f not in entry_paths
+            and not is_test_path(f)
         ],
         _MAX_UP,
     )
@@ -88,12 +102,21 @@ def _build(
         _MAX_DOWN,
     )
     notes = ["一跳邻居 + 入口（HTTP/RPC/消息/任务）；中间层不画。"]
-    extra = len(changed_files) - len(changed)
+    extra = len(prod) - len(changed)
     if extra > 0:
         notes.append(f"变更文件只显示 {_MAX_CHANGED} 个，另有 {extra} 个未画出。")
-    if not entry_labels:
+    tests_hidden = len(all_files) - len(prod)
+    if tests_hidden > 0:
+        notes.append(f"测试/文档 {tests_hidden} 个未画进定位图。")
+    if not anchors:
         notes.append("未找到入口级类/方法，只画一跳邻居。")
-    mermaid = _to_mermaid(anchors[:_MAX_ENTRIES], upstream, changed, downstream)
+    connected: set[str] = set()
+    for a in anchors:
+        connected.update(_entry_targets(a, changed))
+    isolated = [f for f in changed if f not in connected]
+    if isolated:
+        notes.append(f"{len(isolated)} 个改动文件无入口直连（中间层）。")
+    mermaid = _to_mermaid(anchors, upstream, changed, downstream)
     return ChangeMap(
         mermaid=mermaid,
         entries=entry_labels,
@@ -102,6 +125,50 @@ def _build(
         downstream=downstream,
         notes=notes,
     )
+
+
+def _collapse_by_path(rows: list[EntryAnchor]) -> list[EntryAnchor]:
+    """One node per entry class; keep every handler method on the label."""
+    groups: dict[str, EntryAnchor] = {}
+    order: list[str] = []
+    for row in rows:
+        key = row.path
+        if key not in groups:
+            order.append(key)
+            methods = [row.symbol] if row.symbol else list(row.methods)
+            seeds = [row.seed] if row.seed else list(row.seeds)
+            groups[key] = EntryAnchor(
+                kind=row.kind,
+                kind_zh=row.kind_zh,
+                path=row.path,
+                symbol=row.symbol,
+                type_name=row.type_name,
+                seed=row.seed,
+                methods=list(dict.fromkeys(m for m in methods if m)),
+                seeds=list(dict.fromkeys(s for s in seeds if s)),
+                evidence=row.evidence,
+                in_diff=row.in_diff,
+                hunk_id=row.hunk_id,
+            )
+            continue
+        g = groups[key]
+        if row.symbol and row.symbol not in g.methods:
+            g.methods.append(row.symbol)
+        for seed in ([row.seed] if row.seed else []) + list(row.seeds):
+            if seed and seed not in g.seeds:
+                g.seeds.append(seed)
+        g.in_diff = g.in_diff or row.in_diff
+    out: list[EntryAnchor] = []
+    for key in order:
+        g = groups[key]
+        if len(g.methods) == 1:
+            g.symbol = g.methods[0]
+        else:
+            g.symbol = ""
+        if g.seeds:
+            g.seed = g.seeds[0]
+        out.append(g)
+    return out
 
 
 def _coerce_entries(
@@ -124,13 +191,15 @@ def _coerce_entries(
                     symbol=str(raw.get("symbol") or ""),
                     type_name=str(raw.get("type_name") or ""),
                     seed=str(raw.get("seed") or ""),
+                    methods=list(raw.get("methods") or []),
+                    seeds=list(raw.get("seeds") or []),
                     evidence=str(raw.get("evidence") or ""),
                     in_diff=bool(raw.get("in_diff")),
                     hunk_id=str(raw.get("hunk_id") or ""),
                 )
             )
-        return out[:_MAX_ENTRIES]
-    return find_entry_anchors(diff, mech)[:_MAX_ENTRIES]
+        return out
+    return find_entry_anchors(diff, mech)
 
 
 def _unique(items: list[str], limit: int) -> list[str]:
@@ -155,7 +224,7 @@ def _short(path: str) -> str:
 
 
 def _esc(text: str) -> str:
-    return text.replace('"', "'").replace("\n", " ").replace("]", ")")[:56]
+    return text.replace('"', "'").replace("\n", " ").replace("]", ")")[:160]
 
 
 def _stem_aliases(stem: str) -> set[str]:
@@ -174,10 +243,12 @@ def _stem_aliases(stem: str) -> set[str]:
 def _entry_targets(anchor: EntryAnchor, changed: list[str]) -> list[str]:
     if anchor.in_diff and anchor.path in changed:
         return [anchor.path]
-    seed = (anchor.seed or "").strip()
-    if not seed:
+    seeds = [s for s in list(anchor.seeds) + [anchor.seed] if s]
+    if not seeds:
         return []
-    wanted = _stem_aliases(seed)
+    wanted: set[str] = set()
+    for seed in seeds:
+        wanted |= _stem_aliases(seed)
     return [f for f in changed if _stem_aliases(Path(f).stem) & wanted]
 
 
@@ -213,11 +284,12 @@ def _to_mermaid(
     ch_by_path = {path: nid for path, nid in zip(changed, ch_ids, strict=False)}
     edges = 0
     for src, anchor in zip(en_ids, anchors, strict=False):
-        targets = _entry_targets(anchor, changed)
-        for path in targets:
+        seen_nid: set[str] = set()
+        for path in _entry_targets(anchor, changed):
             nid = ch_by_path.get(path)
-            if not nid or edges >= _MAX_EDGES:
+            if not nid or nid in seen_nid or edges >= _MAX_EDGES:
                 continue
+            seen_nid.add(nid)
             lines.append(f"  {src} --> {nid}")
             edges += 1
     if up_ids:

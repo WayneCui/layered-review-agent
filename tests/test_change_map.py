@@ -89,6 +89,61 @@ def test_in_diff_http_method_on_map():
     assert any("create_order" in e for e in m.entries)
 
 
+def test_map_collapses_methods_and_drops_tests():
+    from layered_review_agent.pipeline.read_guide import EntryAnchor
+
+    m = build_change_map(
+        _diff(
+            [
+                "chat/logic/ChatQueryService.java",
+                "chat/logic/ChatQueryServiceTest.java",
+                "catalog/logic/CatalogLookupService.java",
+            ]
+        ),
+        _mech(),
+        entries=[
+            EntryAnchor(
+                kind="http",
+                kind_zh="HTTP",
+                path="chat/controller/ChatController.java",
+                symbol="recent",
+                type_name="ChatController",
+                seed="ChatQueryService",
+            ),
+            EntryAnchor(
+                kind="http",
+                kind_zh="HTTP",
+                path="chat/controller/ChatController.java",
+                symbol="search",
+                type_name="ChatController",
+                seed="ChatQueryService",
+            ),
+            EntryAnchor(
+                kind="http",
+                kind_zh="HTTP",
+                path="chat/controller/ChatController.java",
+                symbol="detail",
+                type_name="ChatController",
+                seed="ChatQueryService",
+            ),
+            EntryAnchor(
+                kind="http",
+                kind_zh="HTTP",
+                path="chat/controller/ChatController.java",
+                symbol="query",
+                type_name="ChatController",
+                seed="ChatQueryService",
+            ),
+        ],
+    )
+    assert "ChatController · 4" in m.mermaid
+    assert m.mermaid.count("ChatController") == 1
+    assert "ChatQueryServiceTest" not in m.changed
+    assert any("无入口直连（中间层）" in n for n in m.notes)
+    assert "chat/logic/ChatQueryService.java" in m.changed
+    assert "ChatQueryServiceTest" not in "".join(m.changed)
+
+
 def test_entry_edge_follows_seed_not_first_changed(tmp_path: Path):
     from layered_review_agent.pipeline.read_guide import EntryAnchor
 
