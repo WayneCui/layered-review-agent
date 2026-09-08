@@ -13,7 +13,7 @@ from layered_review_agent.git_source.hunks import (
     format_hunks_for_prompt,
     parse_hunks,
 )
-from layered_review_agent.llm.client import LlmClient
+from layered_review_agent.llm.client import LlmClient, is_transient_llm_error
 from layered_review_agent.pipeline.intent import IntentResult, select_intent_patch
 from layered_review_agent.pipeline.judge import (
     judge_stance,
@@ -133,7 +133,7 @@ def build_attention_packet(
             lines.append(f"- [{sev}] {j['text']}")
         user += "\n\n" + "\n".join(lines)
     try:
-        raw = llm.complete_json(SYSTEM, user)
+        raw = _complete_packet_json(llm, user)
     except Exception as exc:  # noqa: BLE001 — packet LLM must not stick the card in L4
         _LOG.warning("attention packet LLM failed: %s", exc)
         return fallback_attention_packet(
@@ -215,7 +215,7 @@ def fallback_attention_packet(
     anchors = backfill_hunk_ids([{"text": step} for step in steps], parsed)
     rules = RepoRules.from_dict(repo_rules)
     judges = _finalize_judges(
-        [{"text": "注意力包 LLM 失败，请按读序直接精读 diff。", "severity": "warning"}],
+        [],
         intent=intent,
         gate_warnings=gate_warnings,
         rules=rules,
@@ -242,6 +242,17 @@ def fallback_attention_packet(
         "omitted_files": list(omitted),
         "llm_error": error[:500],
     }
+
+
+def _complete_packet_json(llm: LlmClient, user: str) -> dict[str, Any]:
+    """One extra attempt on timeout / 429, then raise."""
+    try:
+        return llm.complete_json(SYSTEM, user)
+    except Exception as exc:  # noqa: BLE001 — classify, then retry or propagate
+        if not is_transient_llm_error(exc):
+            raise
+        _LOG.warning("attention packet LLM transient failure, retrying once: %s", exc)
+        return llm.complete_json(SYSTEM, user)
 
 
 def _finalize_judges(

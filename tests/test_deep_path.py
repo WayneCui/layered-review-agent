@@ -302,6 +302,61 @@ def test_packet_llm_failure_still_advances(orch: Orchestrator, tmp_path: Path):
     assert "timed out" in (packet["payload"].get("llm_error") or "")
     assert packet["payload"]["critical_path"]
     assert packet["payload"]["merge_gate"] == "needs_human_review"
+    texts = [j.get("text") or "" for j in packet["payload"].get("human_must_judge") or []]
+    assert not any("注意力包 LLM 失败" in t for t in texts)
+
+
+def test_packet_llm_timeout_retries_once(orch: Orchestrator, tmp_path: Path):
+    class FlakyPacketLlm:
+        calls = 0
+
+        def complete_json(self, system: str, user: str) -> dict:
+            if "Human Attention Packet" in system:
+                FlakyPacketLlm.calls += 1
+                if FlakyPacketLlm.calls == 1:
+                    raise TimeoutError("timed out")
+            return FakeLlm().complete_json(system, user)
+
+    orch.llm = FlakyPacketLlm()  # type: ignore[assignment]
+    repo = tmp_path / "sec3"
+    repo.mkdir()
+    _git(repo, "init")
+    _git(repo, "config", "user.email", "t@e.com")
+    _git(repo, "config", "user.name", "T")
+    auth = repo / "src" / "auth"
+    auth.mkdir(parents=True)
+    (auth / "login.py").write_text("def login():\n    return True\n", encoding="utf-8")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "init")
+    _git(repo, "branch", "-M", "main")
+    (auth / "login.py").write_text(
+        "def login(user):\n    return user == 'admin'\n", encoding="utf-8"
+    )
+
+    card = orch.import_card(repo_path=str(repo), mode="dirty")
+    card = orch.run_until_pause(card["id"])
+    assert card["status"] == "waiting_human"
+    packet = orch.repo.latest_artifact(card["id"], "attention_packet")
+    assert packet is not None
+    assert not packet["payload"].get("llm_error")
+    assert FlakyPacketLlm.calls == 2
+    assert packet["payload"]["critical_path"]
+
+
+def test_transient_llm_error_kinds():
+    from layered_review_agent.llm.client import is_transient_llm_error
+    import httpx
+
+    assert is_transient_llm_error(TimeoutError("timed out"))
+    assert is_transient_llm_error(RuntimeError("429 Too Many Requests"))
+    assert not is_transient_llm_error(ValueError("bad json"))
+    req = httpx.Request("POST", "https://x/v1/chat")
+    assert is_transient_llm_error(
+        httpx.HTTPStatusError("429", request=req, response=httpx.Response(429, request=req))
+    )
+    assert not is_transient_llm_error(
+        httpx.HTTPStatusError("400", request=req, response=httpx.Response(400, request=req))
+    )
 
 
 def test_failure_story_kept_when_file_named():

@@ -255,6 +255,23 @@ def _parse_json_content(content: str) -> dict[str, Any]:
         return json.loads(m.group(0))
 
 
+def is_transient_llm_error(exc: BaseException) -> bool:
+    """Timeout / 429 / brief gateway blip — safe to retry once."""
+    if isinstance(exc, TimeoutError):
+        return True
+    if isinstance(exc, (httpx.TimeoutException, httpx.ConnectError)):
+        return True
+    if isinstance(exc, httpx.HTTPStatusError):
+        return exc.response.status_code in (429, 502, 503)
+    msg = str(exc).lower()
+    return (
+        "timed out" in msg
+        or "timeout" in msg
+        or "429" in msg
+        or "rate limit" in msg
+    )
+
+
 def build_llm(cfg: LlmConfig) -> LlmClient:
     if cfg.enabled and cfg.api_key:
         return OpenAiCompatibleLlm(cfg)

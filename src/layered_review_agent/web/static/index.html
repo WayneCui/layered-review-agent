@@ -6,7 +6,7 @@
 <title>Layered Review Agent</title>
 <script src="https://unpkg.com/vue@3.5.13/dist/vue.global.prod.js"></script>
 <script src="https://unpkg.com/mermaid@11.4.1/dist/mermaid.min.js"></script>
-<link rel="stylesheet" href="/static/styles.css?v=signal-gates-1">
+<link rel="stylesheet" href="/static/styles.css?v=packet-retry-1">
 </head>
 <body>
 <div id="app">
@@ -265,6 +265,14 @@
               class="error"
             >
               注意力包 LLM 失败，已用机械扫描继续：{{ artifactFields('attention_packet').llm_error }}
+              <button
+                v-if="detail.card.status === 'waiting_human'"
+                type="button"
+                class="btn sm"
+                title="再跑一遍 L4 注意力包"
+                @click="rerunL4(detail.card.id)"
+                :disabled="busy"
+              >重试注意力包</button>
             </p>
             <div v-if="scopeLayers().length || (changeScope() && changeScope().resolved)">
               <div class="artifact-kind sub">变更范围 <span class="trust mech">机械</span></div>
