@@ -6,7 +6,7 @@
 <title>Layered Review Agent</title>
 <script src="https://unpkg.com/vue@3.5.13/dist/vue.global.prod.js"></script>
 <script src="https://unpkg.com/mermaid@11.4.1/dist/mermaid.min.js"></script>
-<link rel="stylesheet" href="/static/styles.css?v=locate-zoom-1">
+<link rel="stylesheet" href="/static/styles.css?v=jev-1">
 </head>
 <body>
 <div id="app">
@@ -607,11 +607,20 @@
             <summary>风险分级 <span class="trust mech">机械</span>
               · {{ artifactFields('risk_report').tier }}
               · {{ artifactFields('risk_report').route }}
+              <span v-if="riskJev().used" class="sev-badge sev-suggestion">Jev</span>
             </summary>
             <div class="artifact">
               <ul v-if="(artifactFields('risk_report').reasons || []).length" class="reason-list">
                 <li v-for="(r, i) in artifactFields('risk_report').reasons" :key="i">{{ r }}</li>
               </ul>
+              <div v-if="riskJev().used || riskJev().skip_reason" class="artifact-kind sub">
+                Jev
+                <span v-if="riskJev().jev_tier" class="tier">{{ riskJev().jev_tier }}</span>
+                <span v-if="riskJev().confidence != null" class="muted">
+                  confidence {{ Number(riskJev().confidence).toFixed(2) }}
+                </span>
+                <span v-if="riskJev().skip_reason" class="muted">{{ riskJev().skip_reason }}</span>
+              </div>
             </div>
           </details>
         </template>
@@ -949,6 +958,6 @@
     </div>
   </aside>
 </div>
-<script src="/static/app.js?v=locate-zoom-1"></script>
+<script src="/static/app.js?v=jev-1"></script>
 </body>
 </html>

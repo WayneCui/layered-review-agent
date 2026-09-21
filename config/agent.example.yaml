@@ -19,6 +19,16 @@ pipeline:
   # repo_rules:
   #   extra_paths:
   #     - docs/review-rules.md
+  # TypeSafe Jev: structured decisions only (routing / judge filter / re-review).
+  # Does not write briefing prose. Env: LRA_JEV_API_KEY or TYPESAFE_API_KEY.
+  jev:
+    enabled: false
+    # api_key: ""
+    # base_url: https://api.typesafe.ai
+    model: jev-latest
+    risk: true
+    judge_filter: true
+    rereview: true
 
 llm:
   enabled: false

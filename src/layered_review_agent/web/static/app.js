@@ -1012,6 +1012,11 @@ createApp({
       return { still_open: "仍在", new: "新" }[res] || "";
     }
 
+    function riskJev() {
+      const j = artifactFields("risk_report").jev || {};
+      return j;
+    }
+
     function omittedFiles() {
       const fromPacket = artifactFields("attention_packet").omitted_files || [];
       const fromIntent = artifactFields("intent_report").omitted_files || [];
@@ -1187,6 +1192,7 @@ createApp({
       finishReviewLabel,
       severityLabel,
       resolutionLabel,
+      riskJev,
       omittedFiles,
       hasBriefing,
       openFullDiff,

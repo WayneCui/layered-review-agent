@@ -30,6 +30,8 @@ from layered_review_agent.llm.client import LlmClient, build_llm
 from layered_review_agent.pipeline.deep_path import build_attention_packet
 from layered_review_agent.pipeline.gate import run_gate, warning_texts
 from layered_review_agent.pipeline.intent import IntentResult, run_intent
+from layered_review_agent.pipeline.jev import build_jev, build_state, refine_risk
+from layered_review_agent.pipeline.jev.client import JevClient
 from layered_review_agent.pipeline.knowledge import build_author_quiz, record_decision
 from layered_review_agent.pipeline.change_map import build_change_map
 from layered_review_agent.pipeline.contracts import build_contracts
@@ -42,7 +44,7 @@ from layered_review_agent.pipeline.recitation import organize_recitation
 from layered_review_agent.pipeline.release_context import validate_for_knowledge_ok
 from layered_review_agent.pipeline.card_stack import stack_brief, validate_link
 from layered_review_agent.pipeline.repo_rules import RepoRules, load_repo_rules
-from layered_review_agent.pipeline.risk import classify_risk
+from layered_review_agent.pipeline.risk import RiskResult, classify_risk
 from layered_review_agent.pipeline.code_view import build_code_view
 from layered_review_agent.state import machine as st
 
@@ -87,11 +89,14 @@ class Orchestrator:
     repo: CardRepository
     config: AgentConfig
     llm: LlmClient | None = None
+    jev: JevClient | None = None
     _lock: threading.RLock = field(default_factory=threading.RLock, repr=False)
 
     def __post_init__(self) -> None:
         if self.llm is None:
             self.llm = build_llm(self.config.llm)
+        if self.jev is None:
+            self.jev = build_jev(self.config.jev)
 
     def import_card(
         self,
@@ -458,7 +463,15 @@ class Orchestrator:
 
     def _step_risk(self, card: dict[str, Any]) -> None:
         diff = self._load_diff(card)
-        risk = classify_risk(diff)
+        mech_risk = classify_risk(diff)
+        jev_cfg = self.config.jev
+        risk = refine_risk(
+            mech_risk,
+            build_state(diff),
+            self.jev,
+            enabled=bool(jev_cfg.enabled and jev_cfg.risk),
+            low_confidence=float(jev_cfg.low_confidence),
+        )
         self.repo.add_artifact(card["id"], "risk_report", risk.to_dict())
         if risk.route == "done":
             # Still attach a minimal packet then Done
@@ -487,6 +500,8 @@ class Orchestrator:
                 "merge_gate": "auto_done",
                 "merge_gate_zh": "自动完成",
             }
+            if risk.jev is not None:
+                packet["jev_risk"] = risk.jev
             packet = attach_path_coverage(packet, diff)
             self.repo.add_artifact(card["id"], "attention_packet", packet)
             self.repo.transition(
@@ -508,7 +523,6 @@ class Orchestrator:
         diff = self._load_diff(card)
         risk_art = self.repo.latest_artifact(card["id"], "risk_report")
         intent_art = self.repo.latest_artifact(card["id"], "intent_report")
-        from layered_review_agent.pipeline.risk import RiskResult
 
         if risk_art:
             rd = risk_art["payload"]
@@ -516,6 +530,7 @@ class Orchestrator:
                 tier=rd.get("tier", card.get("risk_tier") or "R1"),
                 reasons=list(rd.get("reasons") or []),
                 route=rd.get("route", "skim"),
+                jev=rd.get("jev"),
             )
         else:
             risk = classify_risk(diff)
@@ -543,6 +558,7 @@ class Orchestrator:
             previous_judges = list(
                 (prev_packet.get("payload") or {}).get("human_must_judge") or []
             )
+        jev_cfg = self.config.jev
         packet = build_attention_packet(
             diff,
             self.llm,
@@ -553,6 +569,10 @@ class Orchestrator:
             gate_warnings=self._gate_warning_texts(card),
             repo_rules=rules_payload,
             previous_judges=previous_judges or None,
+            jev=self.jev,
+            jev_judge_filter=bool(jev_cfg.enabled and jev_cfg.judge_filter),
+            jev_rereview=bool(jev_cfg.enabled and jev_cfg.rereview),
+            jev_cfg=jev_cfg,
         )
         # Union omitted paths for briefing "请人工扫"
         omitted = list(packet.get("omitted_files") or [])

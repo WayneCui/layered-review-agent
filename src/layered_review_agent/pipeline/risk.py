@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from typing import Any
 
 from layered_review_agent.git_source.diff import DiffSummary
 
@@ -34,9 +35,17 @@ class RiskResult:
     tier: str  # R0..R3
     reasons: list[str]
     route: str  # done | skim | deep
+    jev: dict[str, Any] | None = field(default=None)
 
     def to_dict(self) -> dict:
-        return {"tier": self.tier, "reasons": self.reasons, "route": self.route}
+        out: dict[str, Any] = {
+            "tier": self.tier,
+            "reasons": self.reasons,
+            "route": self.route,
+        }
+        if self.jev is not None:
+            out["jev"] = self.jev
+        return out
 
 
 def classify_risk(diff: DiffSummary) -> RiskResult:

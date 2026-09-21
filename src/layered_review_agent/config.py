@@ -24,6 +24,24 @@ class LlmConfig:
 
 
 @dataclass
+class JevConfig:
+    """TypeSafe Jev decision layer. Off by default; no network when disabled."""
+
+    enabled: bool = False
+    api_key: str = ""
+    base_url: str = "https://api.typesafe.ai"
+    model: str = "jev-latest"
+    risk: bool = True
+    judge_filter: bool = True
+    rereview: bool = True
+    low_confidence: float = 0.5
+    nit_noul_min: float = 0.6
+    theory_noul_min: float = 0.6
+    still_present_low: float = 0.4
+    still_present_high: float = 0.6
+
+
+@dataclass
 class AgentConfig:
     data_dir: Path = field(default_factory=lambda: Path("data"))
     db_path: Path | None = None
@@ -34,6 +52,7 @@ class AgentConfig:
     code_view: bool = True
     plantuml_render: bool = True
     llm: LlmConfig = field(default_factory=LlmConfig)
+    jev: JevConfig = field(default_factory=JevConfig)
     default_repo: str = ""
     repo_rule_paths: list[str] = field(default_factory=list)
 
@@ -82,6 +101,26 @@ def _merge_env_llm(llm: LlmConfig) -> LlmConfig:
             llm.model = openai_model
 
     return llm
+
+
+def _merge_env_jev(jev: JevConfig) -> JevConfig:
+    """LRA_JEV_* wins; TYPESAFE_API_KEY fills empty key."""
+    key = os.environ.get("LRA_JEV_API_KEY") or ""
+    if not key:
+        key = os.environ.get("TYPESAFE_API_KEY") or ""
+    if key:
+        jev.api_key = key
+        jev.enabled = True
+    base = os.environ.get("LRA_JEV_BASE_URL")
+    if base:
+        jev.base_url = base.rstrip("/")
+    model = os.environ.get("LRA_JEV_MODEL")
+    if model:
+        jev.model = model
+    flag = os.environ.get("LRA_JEV_ENABLED")
+    if flag is not None and flag != "":
+        jev.enabled = flag.strip().lower() in {"1", "true", "yes", "on"}
+    return jev
 
 
 def find_default_config() -> Path | None:
@@ -146,6 +185,27 @@ def load_config(path: Path | None = None) -> AgentConfig:
         llm.enabled = True
     llm = _merge_env_llm(llm)
 
+    jev_raw = pipeline.get("jev") or {}
+    jev = JevConfig(
+        enabled=bool(jev_raw.get("enabled", False)),
+        api_key=str(jev_raw.get("api_key", "")),
+        base_url=str(
+            jev_raw.get("base_url", "https://api.typesafe.ai")
+        ).rstrip("/"),
+        model=str(jev_raw.get("model", "jev-latest")),
+        risk=bool(jev_raw.get("risk", True)),
+        judge_filter=bool(jev_raw.get("judge_filter", True)),
+        rereview=bool(jev_raw.get("rereview", True)),
+        low_confidence=float(jev_raw.get("low_confidence", 0.5)),
+        nit_noul_min=float(jev_raw.get("nit_noul_min", 0.6)),
+        theory_noul_min=float(jev_raw.get("theory_noul_min", 0.6)),
+        still_present_low=float(jev_raw.get("still_present_low", 0.4)),
+        still_present_high=float(jev_raw.get("still_present_high", 0.6)),
+    )
+    if jev.api_key:
+        jev.enabled = True
+    jev = _merge_env_jev(jev)
+
     return AgentConfig(
         data_dir=data_dir,
         db_path=db_path,
@@ -158,5 +218,6 @@ def load_config(path: Path | None = None) -> AgentConfig:
         code_view=bool(pipeline.get("code_view", True)),
         plantuml_render=bool(pipeline.get("plantuml_render", True)),
         llm=llm,
+        jev=jev,
         repo_rule_paths=extra_rule_paths,
     )

@@ -15,6 +15,10 @@ from layered_review_agent.git_source.hunks import (
 )
 from layered_review_agent.llm.client import LlmClient, is_transient_llm_error
 from layered_review_agent.pipeline.intent import IntentResult, select_intent_patch
+from layered_review_agent.pipeline.jev.client import JevClient
+from layered_review_agent.pipeline.jev.judge_filter import filter_items
+from layered_review_agent.pipeline.jev.rereview_eval import refine_reconcile
+from layered_review_agent.pipeline.jev.state import build_state
 from layered_review_agent.pipeline.judge import (
     judge_stance,
     mechanical_from_sources,
@@ -92,6 +96,10 @@ def build_attention_packet(
     gate_warnings: list[str] | None = None,
     repo_rules: dict[str, Any] | None = None,
     previous_judges: list[Any] | None = None,
+    jev: JevClient | None = None,
+    jev_judge_filter: bool = False,
+    jev_rereview: bool = False,
+    jev_cfg: Any = None,
 ) -> dict[str, Any]:
     hunks = parse_hunks(diff.patch or "")
     allowed_hunks = {h.hunk_id for h in hunks}
@@ -148,16 +156,25 @@ def build_attention_packet(
             repo_rules=repo_rules,
             previous_judges=previous_judges,
             acceptance_criteria=criteria,
+            jev=jev,
+            jev_judge_filter=jev_judge_filter,
+            jev_rereview=jev_rereview,
+            jev_cfg=jev_cfg,
         )
     gate = _merge_gate(risk)
     mech_blast = build_mechanical_user_blast(diff, risk, mech)
     steps = [str(s) for s in (raw.get("critical_path") or [])]
-    judges = _finalize_judges(
+    judges, jev_meta = _finalize_judges(
         list(raw.get("human_must_judge") or []),
         intent=intent,
         gate_warnings=gate_warnings,
         rules=rules,
         previous_judges=prev_norm,
+        diff=diff,
+        jev=jev,
+        jev_judge_filter=jev_judge_filter,
+        jev_rereview=jev_rereview,
+        jev_cfg=jev_cfg,
     )
     stance = judge_stance(judges)
     packet = {
@@ -188,6 +205,10 @@ def build_attention_packet(
         "merge_gate_zh": MERGE_GATE_ZH.get(gate, gate),
         "omitted_files": list(omitted),
     }
+    if risk.jev is not None:
+        packet["jev_risk"] = risk.jev
+    if jev_meta:
+        packet["jev_judge"] = jev_meta
     return packet
 
 
@@ -204,6 +225,10 @@ def fallback_attention_packet(
     repo_rules: dict[str, Any] | None = None,
     previous_judges: list[Any] | None = None,
     acceptance_criteria: str = "",
+    jev: JevClient | None = None,
+    jev_judge_filter: bool = False,
+    jev_rereview: bool = False,
+    jev_cfg: Any = None,
 ) -> dict[str, Any]:
     """Mechanical packet so L4 can still advance when the LLM call dies."""
     del acceptance_criteria  # reserved for prompt parity; unused in fallback body
@@ -214,15 +239,20 @@ def fallback_attention_packet(
     steps = [f"阅读 {path}" for path in files] or ["阅读本次净 diff"]
     anchors = backfill_hunk_ids([{"text": step} for step in steps], parsed)
     rules = RepoRules.from_dict(repo_rules)
-    judges = _finalize_judges(
+    judges, jev_meta = _finalize_judges(
         [],
         intent=intent,
         gate_warnings=gate_warnings,
         rules=rules,
         previous_judges=previous_judges,
+        diff=diff,
+        jev=jev,
+        jev_judge_filter=jev_judge_filter,
+        jev_rereview=jev_rereview,
+        jev_cfg=jev_cfg,
     )
     stance = judge_stance(judges)
-    return {
+    packet = {
         "intent_alignment": intent.to_dict() if intent else None,
         "risk_tier": risk.tier,
         "risk_reasons": risk.reasons,
@@ -242,6 +272,11 @@ def fallback_attention_packet(
         "omitted_files": list(omitted),
         "llm_error": error[:500],
     }
+    if risk.jev is not None:
+        packet["jev_risk"] = risk.jev
+    if jev_meta:
+        packet["jev_judge"] = jev_meta
+    return packet
 
 
 def _complete_packet_json(llm: LlmClient, user: str) -> dict[str, Any]:
@@ -262,7 +297,12 @@ def _finalize_judges(
     gate_warnings: list[str] | None,
     rules: RepoRules,
     previous_judges: list[Any] | None,
-) -> list[dict[str, Any]]:
+    diff: DiffSummary | None = None,
+    jev: JevClient | None = None,
+    jev_judge_filter: bool = False,
+    jev_rereview: bool = False,
+    jev_cfg: Any = None,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     mech = mechanical_from_sources(
         intent_gaps=(
             list(intent.gaps) if intent and not intent.aligned else []
@@ -271,9 +311,45 @@ def _finalize_judges(
         repo_rule_items=rules.judge_items(),
     )
     merged = merge_judges(llm_items, mechanical=mech)
+    meta: dict[str, Any] = {}
+    state = build_state(diff) if diff is not None else {}
+    nit_min = float(getattr(jev_cfg, "nit_noul_min", 0.6) if jev_cfg else 0.6)
+    theory_min = float(
+        getattr(jev_cfg, "theory_noul_min", 0.6) if jev_cfg else 0.6
+    )
+    filtered, filter_meta = filter_items(
+        merged,
+        state,
+        jev,
+        enabled=jev_judge_filter,
+        nit_noul_min=nit_min,
+        theory_noul_min=theory_min,
+    )
+    if filter_meta.get("used") or filter_meta.get("dropped") or filter_meta.get(
+        "skip_reason"
+    ):
+        meta["filter"] = filter_meta
     if previous_judges:
-        return reconcile(previous_judges, merged)
-    return merged
+        text_reconciled = reconcile(previous_judges, filtered)
+        low = float(
+            getattr(jev_cfg, "still_present_low", 0.4) if jev_cfg else 0.4
+        )
+        high = float(
+            getattr(jev_cfg, "still_present_high", 0.6) if jev_cfg else 0.6
+        )
+        final, rr_meta = refine_reconcile(
+            text_reconciled,
+            previous_judges,
+            state,
+            jev,
+            enabled=jev_rereview,
+            still_present_low=low,
+            still_present_high=high,
+        )
+        if rr_meta.get("used") or rr_meta.get("skip_reason"):
+            meta["rereview"] = rr_meta
+        return final, meta
+    return filtered, meta
 
 
 def sanitize_failure_story(
