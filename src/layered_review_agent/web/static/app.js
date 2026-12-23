@@ -444,78 +444,6 @@ createApp({
       }
     }
 
-    function canKnowledgeOk(card) {
-      if (!card || card.status !== "l5_knowledge") return false;
-      const tier = card.risk_tier || "R1";
-      const motivation = (card.change_motivation || "").trim();
-      const rollback = (card.rollback_plan || "").trim();
-      if (["R2", "R3"].includes(tier) && !motivation) return false;
-      if (["R1", "R2", "R3"].includes(tier) && !rollback) return false;
-      return true;
-    }
-
-    function knowledgeOkHint(card) {
-      if (!card) return "";
-      const tier = card.risk_tier || "R1";
-      const motivation = (card.change_motivation || "").trim();
-      const rollback = (card.rollback_plan || "").trim();
-      if (["R2", "R3"].includes(tier) && !motivation) {
-        return "R2/R3 须先保存变更动机";
-      }
-      if (["R1", "R2", "R3"].includes(tier) && !rollback) {
-        return "须先保存安全回滚方案";
-      }
-      return "";
-    }
-
-    function allCards() {
-      return (columns.value || []).flatMap((col) => col.cards || []);
-    }
-
-    function parentCard(card) {
-      if (!card) return null;
-      const pid = (card.depends_on_card_id || "").trim();
-      if (!pid) return null;
-      return allCards().find((c) => c.id === pid) || null;
-    }
-
-    function parentCandidates() {
-      const repo = (form.value.repo_path || "").trim();
-      if (!repo) return [];
-      return allCards().filter(
-        (c) =>
-          (c.repo_path || "").trim() === repo &&
-          c.status !== "done" &&
-          c.status !== "blocked"
-      );
-    }
-
-    const STATUS_ZH = {
-      inbox: "收件箱",
-      l1_gate: "L1 闸门",
-      l2_intent: "L2 意图",
-      l3_risk: "L3 风险",
-      l4_review: "L4 精读",
-      waiting_human: "待人工",
-      l5_knowledge: "L5 确认",
-      done: "完成",
-      blocked: "已阻断",
-    };
-
-    function parentStatusZh(card) {
-      const p = parentCard(card);
-      if (!p) return "";
-      return STATUS_ZH[p.status] || p.status;
-    }
-
-    function stackBrief() {
-      return (detail.value && detail.value.stack) || null;
-    }
-
-    function userFacingBlast() {
-      return artifactFields("attention_packet").user_facing_blast || null;
-    }
-
     async function toggleCheck(section, idx) {
       if (!detail.value) return;
       const cardId = detail.value.card.id;
@@ -566,18 +494,6 @@ createApp({
       }
     }
 
-    function coverageClass(status) {
-      if (status === "hit") return "ok";
-      if (status === "happy_path_only") return "warn";
-      return "bad";
-    }
-
-    function recitationStatusClass(status) {
-      if (status === "covered") return "ok";
-      if (status === "partial") return "warn";
-      return "bad";
-    }
-
     async function renderMermaid() {
       const nodes = document.querySelectorAll(".mermaid-wrap .mermaid");
       if (!nodes.length || !window.mermaid) return;
@@ -586,11 +502,6 @@ createApp({
       } catch (_) {
         /* mermaid parse errors are non-fatal */
       }
-    }
-
-    function canRetryCodeView() {
-      const f = artifactFields("code_sequence");
-      return Boolean(f.skipped && f.reason === "build_failed");
     }
 
     async function retryCodeView() {
@@ -611,434 +522,6 @@ createApp({
       } finally {
         busy.value = false;
       }
-    }
-
-    function codeViewSkipReason(reason) {
-      return (
-        {
-          disabled: "配置已关闭 code_view",
-          r0_skip: "R0 自动放行，不画图",
-          r1_short_path: "R1 且关键路径过短",
-          build_failed: "生成失败（不影响评审）",
-        }[reason] || reason || "已跳过"
-      );
-    }
-
-    function canRun(card) {
-      return [
-        "inbox",
-        "l1_gate",
-        "l2_intent",
-        "l3_risk",
-        "l4_review",
-        "blocked",
-      ].includes(card.status);
-    }
-
-    function canBlock(card) {
-      return !["done", "blocked"].includes(card.status);
-    }
-
-    function riskClass(card) {
-      const t = (card.risk_tier || "").toLowerCase();
-      return t ? t : "";
-    }
-
-    function pretty(obj) {
-      return JSON.stringify(obj, null, 2);
-    }
-
-    function latestArtifact(kind) {
-      if (!detail.value) return null;
-      const arts = detail.value.artifacts || [];
-      for (let i = arts.length - 1; i >= 0; i--) {
-        if (arts[i].kind === kind) return arts[i];
-      }
-      return null;
-    }
-
-    function artifactFields(kind) {
-      const a = latestArtifact(kind);
-      return a && a.payload ? a.payload : {};
-    }
-
-    function artifactOther(kind, keys) {
-      const a = latestArtifact(kind);
-      if (!a || !a.payload) return {};
-      const out = {};
-      for (const k of Object.keys(a.payload)) {
-        if (!keys.includes(k)) out[k] = a.payload[k];
-      }
-      return out;
-    }
-
-    function hasMore(kind, keys) {
-      const other = artifactOther(kind, keys);
-      return Object.keys(other).length > 0;
-    }
-
-    function extOf(f) {
-      const p = (f || "").split("/").pop() || "";
-      const i = p.lastIndexOf(".");
-      return i > 0 ? p.slice(i + 1) : "(dir)";
-    }
-
-    function shortenPath(f) {
-      if (!f) return f;
-      const parts = f.split("/");
-      if (parts.length <= 2) return f;
-      return "…/" + parts.slice(-2).join("/");
-    }
-
-    function formatEvent(e) {
-      const parts = [];
-      if (e.from_status && e.to_status) {
-        parts.push(`${e.from_status} → ${e.to_status}`);
-      } else {
-        parts.push(e.event_type);
-      }
-      if (e.message) parts.push(e.message);
-      return parts.join(" · ");
-    }
-
-    function diffLineClass(line) {
-      if (line.startsWith("+++") || line.startsWith("---")) return "diff-meta";
-      if (line.startsWith("+")) return "diff-add";
-      if (line.startsWith("-")) return "diff-del";
-      if (/^@@ -\d+/.test(line)) return "diff-hunk";
-      if (line.startsWith("diff --git")) return "diff-file";
-      if (
-        line.startsWith("index ") ||
-        line.startsWith("new file") ||
-        line.startsWith("deleted file") ||
-        line.startsWith("similarity index") ||
-        line.startsWith("rename ") ||
-        line.startsWith("Binary files")
-      )
-        return "diff-meta";
-      return "diff-context";
-    }
-
-    function diffLines(patch) {
-      let n = 0;
-      return (patch || "").split("\n").map((text, i) => {
-        let hunkId = "";
-        if (/^@@ -\d+/.test(text)) {
-          n += 1;
-          hunkId = "H" + n;
-        }
-        return { i, text, cls: diffLineClass(text), hunkId };
-      });
-    }
-
-    function fallbackHunkId(i) {
-      const hunks = artifactFields("code_sequence").hunks || [];
-      if (hunks.length) {
-        const h = hunks[Math.min(i, hunks.length - 1)] || hunks[0];
-        const id = (h && h.hunk_id) || "";
-        if (/^H\d+$/.test(id)) return id;
-      }
-      const preview = artifactFields("diff_summary").patch_preview || "";
-      const patch = (fullDiff.value && fullDiff.value.patch) || preview;
-      let n = 0;
-      for (const line of (patch || "").split("\n")) {
-        if (/^@@ -\d+/.test(line)) n += 1;
-      }
-      if (n > 0) return "H" + Math.min(i + 1, n);
-      return "H" + (i + 1);
-    }
-
-    function hunkIdFromMessage(msg, i) {
-      const id = (msg && msg.hunk_id) || "";
-      if (/^H\d+$/.test(id)) return id;
-      return fallbackHunkId(i);
-    }
-
-    function pathAnchor(i) {
-      const rows = artifactFields("attention_packet").critical_path_anchors || [];
-      const id = rows[i] && rows[i].hunk_id;
-      if (/^H\d+$/.test(id || "")) return id;
-      return fallbackHunkId(i);
-    }
-
-    function flashEl(el) {
-      if (!el) return;
-      el.scrollIntoView({ block: "center", behavior: "smooth" });
-      el.classList.remove("hunk-flash");
-      void el.offsetWidth;
-      el.classList.add("hunk-flash");
-    }
-
-    function hunkRecords() {
-      const fromDiff = (fullDiff.value && fullDiff.value.hunks) || [];
-      if (fromDiff.length) return fromDiff;
-      const fromSummary = artifactFields("diff_summary").hunks || [];
-      if (fromSummary.length) return fromSummary;
-      return artifactFields("code_sequence").hunks || [];
-    }
-
-    function hunkLocation(hunkId) {
-      const id = hunkId && /^H\d+$/.test(hunkId) ? hunkId : "";
-      if (!id || !detail.value) return null;
-      const rec = hunkRecords().find((h) => h && h.hunk_id === id);
-      if (!rec || !rec.path) return null;
-      const repo = String(detail.value.card.repo_path || "").replace(/\/+$/, "");
-      const rel = String(rec.path).replace(/^\/+/, "");
-      if (!repo || !rel || rel.includes("..")) return null;
-      const line = Number(rec.new_start) || 1;
-      return { path: rel, line, absPath: repo + "/" + rel };
-    }
-
-    const IDEA_EXT = { java: 1, kt: 1, kts: 1 };
-    const CURSOR_EXT = {
-      py: 1, pyi: 1, pyw: 1, ipynb: 1,
-      js: 1, jsx: 1, ts: 1, tsx: 1, mjs: 1, cjs: 1, vue: 1,
-    };
-    const EDITOR_NAME = { idea: "IDEA", cursor: "Cursor", vscode: "VS Code" };
-
-    function repoEditor() {
-      return (detail.value && detail.value.ide) || (meta.value && meta.value.ide) || "cursor";
-    }
-
-    function editorFor(relPath) {
-      const parts = String(relPath || "").split(".");
-      const ext = parts.length > 1 ? parts.pop().toLowerCase() : "";
-      if (IDEA_EXT[ext]) return "idea";
-      if (CURSOR_EXT[ext]) return "cursor";
-      return repoEditor();
-    }
-
-    function editorHref(hunkId) {
-      const loc = hunkLocation(hunkId);
-      if (!loc) return "";
-      const ed = editorFor(loc.path);
-      if (ed === "idea") {
-        return "idea://open?file=" + encodeURI(loc.absPath) + "&line=" + loc.line;
-      }
-      return ed + "://file/" + encodeURI(loc.absPath) + ":" + loc.line;
-    }
-
-    function canOpenInIdea() {
-      return Boolean(detail.value && detail.value.card.mode === "dirty");
-    }
-
-    function editorButton(hunkId) {
-      const loc = hunkLocation(hunkId);
-      const ed = editorFor(loc ? loc.path : "");
-      return EDITOR_NAME[ed] || "Cursor";
-    }
-
-    function ideaTitle(hunkId) {
-      const loc = hunkLocation(hunkId);
-      const where = loc ? loc.path + ":" + loc.line : "";
-      const name = editorButton(hunkId);
-      if (!canOpenInIdea()) {
-        return "仅 dirty / 工作区卡片可打开 " + name + (where ? " · " + where : "");
-      }
-      return where ? "在 " + name + " 打开 " + where : "在 " + name + " 打开";
-    }
-
-    async function openInIdea(hunkId) {
-      if (!canOpenInIdea() || !detail.value) return;
-      if (!hunkLocation(hunkId)) {
-        await loadFullDiff(detail.value.card.id);
-      }
-      const href = editorHref(hunkId);
-      if (!href) {
-        error.value = "无法定位到文件行";
-        return;
-      }
-      const a = document.createElement("a");
-      a.href = href;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-    }
-
-    async function jumpToHunk(hunkId) {
-      if (!detail.value) return;
-      const box = document.getElementById("full-diff-details");
-      if (box && !box.open) box.open = true;
-      if (!fullDiff.value) {
-        await loadFullDiff(detail.value.card.id);
-        await nextTick();
-      }
-      const wanted = hunkId && /^H\d+$/.test(hunkId) ? hunkId : "H1";
-      let target = document.getElementById("hunk-" + wanted);
-      if (!target) {
-        const nodes = document.querySelectorAll(".diff-full .diff-hunk");
-        const n = parseInt(wanted.slice(1), 10) - 1;
-        target = nodes[n] || nodes[0] || null;
-      }
-      flashEl(target);
-    }
-
-    function similarHelpers() {
-      const f = artifactFields("mech_findings");
-      if ((f.similar_capability || []).length) return f.similar_capability;
-      return f.duplicate_helpers || [];
-    }
-
-    function changeMap() {
-      return artifactFields("mech_findings").locate || null;
-    }
-
-    function volumeHint() {
-      const v = artifactFields("mech_findings").volume;
-      if (!v || v.skipped) return null;
-      return v;
-    }
-
-    function readGuide() {
-      return artifactFields("mech_findings").guide || null;
-    }
-
-    function contractItems() {
-      const c = artifactFields("mech_findings").contracts || {};
-      if (c.skipped) return [];
-      return c.items || [];
-    }
-
-    function testGapsAll() {
-      const t = artifactFields("mech_findings").test_gaps || {};
-      if (t.skipped) return [];
-      return t.items || [];
-    }
-
-    function testGapMisses() {
-      return testGapsAll().filter((g) => g && g.status === "miss");
-    }
-
-    function changeScope() {
-      const fromMech = artifactFields("mech_findings").scope;
-      const fromDiff = artifactFields("diff_summary").scope;
-      const s = fromMech && !fromMech.skipped ? fromMech : fromDiff;
-      return s && !s.skipped ? s : fromDiff || null;
-    }
-
-    function scopeLayers() {
-      const s = changeScope();
-      const paths = (s && s.paths) || {};
-      const labels = {
-        committed: "已提交",
-        staged: "已暂存",
-        unstaged: "未暂存",
-        untracked: "未跟踪",
-      };
-      return ["committed", "staged", "unstaged", "untracked"]
-        .map((key) => ({
-          key,
-          label: labels[key],
-          files: paths[key] || [],
-        }))
-        .filter((row) => row.files.length);
-    }
-
-    function repoRules() {
-      const fromMech = artifactFields("mech_findings").repo_rules;
-      const fromPacket = artifactFields("attention_packet").repo_rules;
-      const fromIntent = artifactFields("intent_report").repo_rules;
-      const raw = fromMech || fromPacket || fromIntent || null;
-      if (!raw || raw.skipped) return raw;
-      return raw;
-    }
-
-    function judgeItems() {
-      const rows = artifactFields("attention_packet").human_must_judge || [];
-      return rows.map(normalizeJudgeItem).filter(Boolean);
-    }
-
-    function normalizeJudgeItem(raw) {
-      if (typeof raw === "string") {
-        const text = raw.trim();
-        if (!text) return null;
-        return { text, severity: "warning", source: "llm", resolution: "open" };
-      }
-      if (!raw || typeof raw !== "object") return null;
-      const text = String(raw.text || "").trim();
-      if (!text) return null;
-      const sev = ["suggestion", "warning", "critical"].includes(raw.severity)
-        ? raw.severity
-        : "warning";
-      const res = ["open", "still_open", "likely_fixed", "new"].includes(raw.resolution)
-        ? raw.resolution
-        : "open";
-      return {
-        text,
-        severity: sev,
-        source: raw.source || "llm",
-        resolution: res,
-        id: raw.id,
-      };
-    }
-
-    function openJudgeItems() {
-      return judgeItems()
-        .filter((h) => h.resolution !== "likely_fixed")
-        .slice(0, 5);
-    }
-
-    function resolvedJudgeItems() {
-      return judgeItems().filter((h) => h.resolution === "likely_fixed");
-    }
-
-    function judgeStanceZh() {
-      const p = artifactFields("attention_packet");
-      return p.judge_stance_zh || "";
-    }
-
-    function judgeStanceOf(card) {
-      if (detail.value && detail.value.card && detail.value.card.id === card.id) {
-        return artifactFields("attention_packet").judge_stance || "";
-      }
-      return "";
-    }
-
-    function finishReviewLabel(card) {
-      const stance = judgeStanceOf(card);
-      if (stance === "has_critical") return "有 critical，确认后再过";
-      if (stance === "has_warning") return "带着意见通过";
-      return "完成精读";
-    }
-
-    function severityLabel(sev) {
-      return (
-        { suggestion: "建议", warning: "警告", critical: "critical" }[sev] ||
-        "警告"
-      );
-    }
-
-    function resolutionLabel(res) {
-      return { still_open: "仍在", new: "新" }[res] || "";
-    }
-
-    function riskJev() {
-      const j = artifactFields("risk_report").jev || {};
-      return j;
-    }
-
-    function omittedFiles() {
-      const fromPacket = artifactFields("attention_packet").omitted_files || [];
-      const fromIntent = artifactFields("intent_report").omitted_files || [];
-      const out = [];
-      const seen = new Set();
-      for (const f of [...fromPacket, ...fromIntent]) {
-        const s = String(f || "").trim();
-        if (!s || seen.has(s)) continue;
-        seen.add(s);
-        out.push(s);
-      }
-      return out;
-    }
-
-    function hasBriefing() {
-      const scope = artifactFields("diff_summary").scope;
-      return Boolean(
-        latestArtifact("mech_findings") ||
-          latestArtifact("attention_packet") ||
-          latestArtifact("intent_report") ||
-          (scope && !scope.skipped)
-      );
     }
 
     async function openMapZoom() {
@@ -1066,34 +549,6 @@ createApp({
       }
     }
 
-    function mechEmpty() {
-      const f = artifactFields("mech_findings");
-      return (
-        !(f.unresolved_calls || []).length &&
-        !(f.unresolved_imports || []).length &&
-        !(f.blast_radius || []).length &&
-        !similarHelpers().length &&
-        !(f.suspicious_calls || []).length &&
-        !testGapsAll().length
-      );
-    }
-
-    function storyParts(text) {
-      const s = String(text || "");
-      const re = /\(?\b(H\d+)\b\)?/g;
-      const parts = [];
-      let last = 0;
-      let m;
-      while ((m = re.exec(s))) {
-        if (m.index > last) parts.push({ text: s.slice(last, m.index) });
-        parts.push({ hunk_id: m[1] });
-        last = m.index + m[0].length;
-      }
-      if (last < s.length) parts.push({ text: s.slice(last) });
-      if (!parts.length && s) parts.push({ text: s });
-      return parts;
-    }
-
     function cardTitle(id) {
       for (const col of columns.value) {
         const found = (col.cards || []).find((c) => c.id === id);
@@ -1101,6 +556,78 @@ createApp({
       }
       return id;
     }
+
+    const fmt = window.LRA;
+    const view = fmt.createViewHelpers({ detail, columns, form });
+    const {
+      stackBrief,
+      userFacingBlast,
+      canRetryCodeView,
+      latestArtifact,
+      artifactFields,
+      artifactOther,
+      hasMore,
+      similarHelpers,
+      changeMap,
+      volumeHint,
+      readGuide,
+      contractItems,
+      testGapsAll,
+      testGapMisses,
+      changeScope,
+      scopeLayers,
+      repoRules,
+      judgeItems,
+      openJudgeItems,
+      resolvedJudgeItems,
+      judgeStanceZh,
+      judgeStanceOf,
+      finishReviewLabel,
+      riskJev,
+      omittedFiles,
+      hasBriefing,
+      mechEmpty,
+      parentCard,
+      parentCandidates,
+      parentStatusZh,
+    } = view;
+    const diffUi = fmt.createDiffHelpers({
+      detail,
+      fullDiff,
+      meta,
+      error,
+      loadFullDiff,
+      nextTick,
+      artifactFields,
+    });
+    const {
+      hunkIdFromMessage,
+      pathAnchor,
+      jumpToHunk,
+      canOpenInIdea,
+      editorButton,
+      ideaTitle,
+      openInIdea,
+    } = diffUi;
+    const {
+      canKnowledgeOk,
+      knowledgeOkHint,
+      coverageClass,
+      recitationStatusClass,
+      codeViewSkipReason,
+      canRun,
+      canBlock,
+      riskClass,
+      pretty,
+      extOf,
+      shortenPath,
+      formatEvent,
+      diffLineClass,
+      diffLines,
+      severityLabel,
+      resolutionLabel,
+      storyParts,
+    } = fmt;
 
     onMounted(async () => {
       if (window.mermaid) {

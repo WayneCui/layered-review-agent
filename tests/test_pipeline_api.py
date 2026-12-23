@@ -416,8 +416,9 @@ def test_index_asset_urls_follow_file_hash(tmp_path: Path):
     client = TestClient(create_app(cfg))
     html = client.get("/").text
     static_dir = Path(api_app.__file__).resolve().parent.parent / "web" / "static"
-    js_ver = static_fingerprint(static_dir / "app.js")
     css_ver = static_fingerprint(static_dir / "styles.css")
-    assert f"/static/app.js?v={js_ver}" in html
     assert f"/static/styles.css?v={css_ver}" in html
+    for name in ("board_format.js", "board_view.js", "board_diff.js", "app.js"):
+        ver = static_fingerprint(static_dir / name)
+        assert f"/static/{name}?v={ver}" in html
     assert "jev-1" not in html

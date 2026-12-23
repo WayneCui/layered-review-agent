@@ -38,7 +38,7 @@ from layered_review_agent.state.machine import BOARD_COLUMNS, COLUMN_LABELS
 
 _LOG = logging.getLogger(__name__)
 _STATIC_ASSET_REF = re.compile(
-    r'(?P<attr>(?:href|src)=")(?P<url>/static/(?P<name>styles\.css|app\.js))'
+    r'(?P<attr>(?:href|src)=")(?P<url>/static/(?P<name>[\w.-]+\.(?:css|js)))'
     r'(?:\?[^"]*)?(?P<end>")'
 )
 
