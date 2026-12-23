@@ -18,16 +18,16 @@ from layered_review_agent.git_source.search import (
 
 _CALL = re.compile(
     r"^\+(?!\+\+).*(?<![\w.])([A-Za-z_][A-Za-z0-9_]{2,})\s*\(",
-    re.M,
+    re.MULTILINE,
 )
 _CTX_DEF = re.compile(
     r"^ (?:export\s+)?(?:async\s+)?(?:def|function|fn|class|fun)\s+(\w+)",
-    re.M,
+    re.MULTILINE,
 )
 _IMPORT = re.compile(
     r"^\+\s*(?:from\s+([\w.]+)\s+import|import\s+([\w.]+)|"
     r"import\s+(?:type\s+)?['\"](\.?[\w./-]+)['\"])",
-    re.M,
+    re.MULTILINE,
 )
 _GENERIC = {
     "main",
@@ -342,16 +342,20 @@ def _enclosing_defs(patch: str) -> list[str]:
     names: list[str] = []
     last: str | None = None
     for raw in (patch or "").splitlines():
-        if raw.startswith("@@") or raw.startswith("diff ") or raw.startswith("+++") or raw.startswith("---"):
+        if raw.startswith(("@@", "diff ", "+++", "---")):
             last = None
             continue
         ctx = _CTX_DEF.match(raw)
         if ctx:
             last = ctx.group(1)
             continue
-        if last and (raw.startswith("+") or raw.startswith("-")) and not raw.startswith("+++") and not raw.startswith("---"):
-            if last not in names:
-                names.append(last)
+        if (
+            last
+            and raw.startswith(("+", "-"))
+            and not raw.startswith(("+++", "---"))
+            and last not in names
+        ):
+            names.append(last)
     return names
 
 
@@ -395,8 +399,7 @@ def _suspicious(patch: str) -> list[str]:
     seen: set[str] = set()
     for m in _CALL.finditer(patch):
         name = m.group(1)
-        if name.endswith("Async") or name.startswith("deprecated"):
-            if name not in seen:
-                seen.add(name)
-                names.append(name)
+        if (name.endswith("Async") or name.startswith("deprecated")) and name not in seen:
+            seen.add(name)
+            names.append(name)
     return names[:20]

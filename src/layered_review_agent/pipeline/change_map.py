@@ -30,8 +30,8 @@ _MAX_MIDS = 6
 _MAX_EDGES = 36
 
 _DIFF_HEADER = re.compile(r"^diff --git a/.+ b/(.+)$")
-_JAVA_IMPORT = re.compile(r"^\+\s*import\s+(?:static\s+)?([\w.]+)\s*;", re.M)
-_PY_FROM_IMPORT = re.compile(r"^\+\s*from\s+([\w.]+)\s+import\s+(.+)$", re.M)
+_JAVA_IMPORT = re.compile(r"^\+\s*import\s+(?:static\s+)?([\w.]+)\s*;", re.MULTILINE)
+_PY_FROM_IMPORT = re.compile(r"^\+\s*from\s+([\w.]+)\s+import\s+(.+)$", re.MULTILINE)
 _VENDOR_ROOTS = {"java", "javax", "jakarta", "org", "net", "reactor", "kotlin", "scala", "io"}
 _VENDOR_PKGS = ("com.google.", "com.fasterxml.", "com.sun.")
 

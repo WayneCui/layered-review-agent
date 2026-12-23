@@ -16,7 +16,7 @@ from layered_review_agent.git_source.search import list_matching_files
 _MAX = 12
 _TEST_PATH = re.compile(
     r"(^|/)(tests?|__tests__|spec)s?(/|$)|_test\.\w+$|\.spec\.\w+$|\.test\.\w+$",
-    re.I,
+    re.IGNORECASE,
 )
 _GENERIC = {
     "main",

@@ -9,17 +9,17 @@ from layered_review_agent.git_source.diff import DiffSummary
 
 # Patterns that weaken CI / tests inside a diff. These still fail the gate.
 CI_CHEAT_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
-    ("skip_test_decorator", re.compile(r"^\+\s*@(?:pytest\.)?mark\.(?:skip|skipif)\b", re.M)),
-    ("unittest_skip", re.compile(r"^\+\s*@unittest\.skip\b", re.M)),
-    ("or_true", re.compile(r"\|\|\s*true\b", re.I)),
-    ("exit_zero", re.compile(r"set\s+[+-]e.*\|\||continue-on-error:\s*true", re.I)),
-    ("delete_test_file", re.compile(r"^diff --git a/(.*(?:test|spec).*) b/\1\ndeleted file mode", re.M | re.I)),
-    ("eslint_disable_file", re.compile(r"^\+\s*/\*\s*eslint-disable\s*\*/", re.M)),
+    ("skip_test_decorator", re.compile(r"^\+\s*@(?:pytest\.)?mark\.(?:skip|skipif)\b", re.MULTILINE)),
+    ("unittest_skip", re.compile(r"^\+\s*@unittest\.skip\b", re.MULTILINE)),
+    ("or_true", re.compile(r"\|\|\s*true\b", re.IGNORECASE)),
+    ("exit_zero", re.compile(r"set\s+[+-]e.*\|\||continue-on-error:\s*true", re.IGNORECASE)),
+    ("delete_test_file", re.compile(r"^diff --git a/(.*(?:test|spec).*) b/\1\ndeleted file mode", re.MULTILINE | re.IGNORECASE)),
+    ("eslint_disable_file", re.compile(r"^\+\s*/\*\s*eslint-disable\s*\*/", re.MULTILINE)),
 ]
 
 # Common in legitimate refactors. Surface for a human; do not Block.
 CI_CHEAT_WARNINGS: list[tuple[str, re.Pattern[str]]] = [
-    ("remove_assert", re.compile(r"^-\s*assert\b", re.M)),
+    ("remove_assert", re.compile(r"^-\s*assert\b", re.MULTILINE)),
 ]
 
 WARN_ZH = {

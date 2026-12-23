@@ -18,7 +18,7 @@ def _score_to_severity(score: float | None) -> str | None:
     if score is None:
         return None
     # levels 0..2 → suggestion/warning/critical
-    idx = int(round(score))
+    idx = round(score)
     idx = max(0, min(2, idx))
     return _SEV[idx]
 

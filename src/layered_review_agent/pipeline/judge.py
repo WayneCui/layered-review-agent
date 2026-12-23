@@ -116,9 +116,10 @@ def merge_judges(
         if key in seen:
             continue
         seen.add(key)
-        if item.get("resolution") not in ("likely_fixed",):
-            if sum(1 for x in out if x.get("resolution") != "likely_fixed") >= max_open:
-                continue
+        if item.get("resolution") not in ("likely_fixed",) and sum(
+            1 for x in out if x.get("resolution") != "likely_fixed"
+        ) >= max_open:
+            continue
         out.append(item)
     return out
 

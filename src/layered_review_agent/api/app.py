@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from contextlib import asynccontextmanager
 import hashlib
 import logging
-from pathlib import Path
 import re
-from typing import Any
 import threading
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Any
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, HTMLResponse
@@ -18,7 +18,6 @@ from pydantic import BaseModel, ConfigDict, Field
 from layered_review_agent.config import AgentConfig, load_config
 from layered_review_agent.db.migrations import connect, init_db
 from layered_review_agent.db.repository import CardRepository
-from layered_review_agent.ide_link import detect_editor
 from layered_review_agent.git_source import (
     GitSourceError,
     commit_message_payload,
@@ -31,6 +30,7 @@ from layered_review_agent.git_source import (
     same_revision,
     spec_from_commit_message,
 )
+from layered_review_agent.ide_link import detect_editor
 from layered_review_agent.orchestrator import Orchestrator
 from layered_review_agent.pipeline.board_patterns import aggregate_batch_patterns
 from layered_review_agent.pipeline.card_stack import stack_brief
@@ -494,7 +494,7 @@ def create_app(config: AgentConfig | None = None) -> FastAPI:
             raise HTTPException(status_code=404, detail="card not found")
         try:
             card = orch.run_until_pause(card_id)
-        except Exception as exc:  # noqa: BLE001 — surface pipeline errors
+        except Exception as exc:
             _LOG.exception("run failed for %s", card_id)
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         return {
@@ -511,7 +511,7 @@ def create_app(config: AgentConfig | None = None) -> FastAPI:
             card = orch.rerun_l4(card_id)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             _LOG.exception("rerun-l4 failed for %s", card_id)
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         return {

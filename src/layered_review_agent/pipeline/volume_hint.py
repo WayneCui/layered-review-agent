@@ -12,17 +12,17 @@ from layered_review_agent.git_source.diff import DiffSummary
 
 _TEST_PATH = re.compile(
     r"(^|/)(tests?|__tests__|spec)(/|$)|_test\.\w+$|\.spec\.\w+$|\.test\.\w+$",
-    re.I,
+    re.IGNORECASE,
 )
-_DATA = re.compile(r"(migration|migrate|schema|/db/|\.sql$)", re.I)
+_DATA = re.compile(r"(migration|migrate|schema|/db/|\.sql$)", re.IGNORECASE)
 _CONTRACT = re.compile(
-    r"(openapi|swagger|\.proto$|public.?api|/api/|graphql)", re.I
+    r"(openapi|swagger|\.proto$|public.?api|/api/|graphql)", re.IGNORECASE
 )
 _BEHAVIOR = re.compile(
-    r"(auth|login|oauth|permission|payment|billing|webhook|rbac)", re.I
+    r"(auth|login|oauth|permission|payment|billing|webhook|rbac)", re.IGNORECASE
 )
 _PRESENTATION = re.compile(
-    r"(\.(tsx|jsx|vue|css|scss|html)$|/ui/|/components/|frontend/)", re.I
+    r"(\.(tsx|jsx|vue|css|scss|html)$|/ui/|/components/|frontend/)", re.IGNORECASE
 )
 
 _THEME_ZH = {

@@ -12,12 +12,12 @@ from layered_review_agent.git_source.search import list_matching_files
 
 _TEST_PATH = re.compile(
     r"(^|/)(tests?|__tests__|spec)(/|$)|_test\.\w+$|\.spec\.\w+$|\.test\.\w+$",
-    re.I,
+    re.IGNORECASE,
 )
 _DEF = re.compile(r"(?:def|function|fn|class|fun)\s+(\w+)")
 _IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]{3,}")
-_HAPPY = re.compile(r"happy|basic|smoke", re.I)
-_ERROR = re.compile(r"error|fail|raise|exception|catch", re.I)
+_HAPPY = re.compile(r"happy|basic|smoke", re.IGNORECASE)
+_ERROR = re.compile(r"error|fail|raise|exception|catch", re.IGNORECASE)
 
 STATUS_ZH = {
     "hit": "有测试",

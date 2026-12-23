@@ -13,13 +13,13 @@ from layered_review_agent.pipeline.risk import RiskResult
 _USER_SENSITIVE = re.compile(
     r"(auth|login|oauth|permission|rbac|payment|billing|stripe|webhook|"
     r"public.?api|signup|register)",
-    re.I,
+    re.IGNORECASE,
 )
-_DATA_PATH = re.compile(r"(migration|migrate|schema|model|entity|db/)", re.I)
+_DATA_PATH = re.compile(r"(migration|migrate|schema|model|entity|db/)", re.IGNORECASE)
 _UI_PATH = re.compile(
-    r"(\.(tsx|jsx|vue|css|scss|html)$|/ui/|/components/|frontend/)", re.I
+    r"(\.(tsx|jsx|vue|css|scss|html)$|/ui/|/components/|frontend/)", re.IGNORECASE
 )
-_PERF_PATH = re.compile(r"(cache|perf|index|optimize|batch|latency)", re.I)
+_PERF_PATH = re.compile(r"(cache|perf|index|optimize|batch|latency)", re.IGNORECASE)
 
 _VALID_CLASS = frozenset({"behavior", "performance", "presentation", "internal"})
 _VALID_SEVERITY = frozenset({"high", "medium", "low"})

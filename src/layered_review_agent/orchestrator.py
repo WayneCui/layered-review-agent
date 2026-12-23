@@ -19,33 +19,33 @@ from layered_review_agent.git_source.diff import (
     resolve_ref,
     suggest_auto_import,
 )
-from layered_review_agent.git_source.scope import collect_change_scope
 from layered_review_agent.git_source.hunks import hunk_locations
 from layered_review_agent.git_source.refs import (
     commit_parent,
     list_commits,
     spec_from_commit_message,
 )
+from layered_review_agent.git_source.scope import collect_change_scope
 from layered_review_agent.llm.client import LlmClient, build_llm
+from layered_review_agent.pipeline.card_stack import stack_brief, validate_link
+from layered_review_agent.pipeline.change_map import build_change_map
+from layered_review_agent.pipeline.code_view import build_code_view
+from layered_review_agent.pipeline.contracts import build_contracts
 from layered_review_agent.pipeline.deep_path import build_attention_packet
 from layered_review_agent.pipeline.gate import run_gate, warning_texts
 from layered_review_agent.pipeline.intent import IntentResult, run_intent
 from layered_review_agent.pipeline.jev import build_jev, build_state, refine_risk
 from layered_review_agent.pipeline.jev.client import JevClient
 from layered_review_agent.pipeline.knowledge import build_author_quiz, record_decision
-from layered_review_agent.pipeline.change_map import build_change_map
-from layered_review_agent.pipeline.contracts import build_contracts
 from layered_review_agent.pipeline.mech_scan import MechFindings, run_mech_scan
-from layered_review_agent.pipeline.read_guide import build_read_guide
-from layered_review_agent.pipeline.test_gap import build_test_gaps
-from layered_review_agent.pipeline.volume_hint import build_volume_hint
 from layered_review_agent.pipeline.path_coverage import attach_path_coverage
+from layered_review_agent.pipeline.read_guide import build_read_guide
 from layered_review_agent.pipeline.recitation import organize_recitation
 from layered_review_agent.pipeline.release_context import validate_for_knowledge_ok
-from layered_review_agent.pipeline.card_stack import stack_brief, validate_link
 from layered_review_agent.pipeline.repo_rules import RepoRules, load_repo_rules
 from layered_review_agent.pipeline.risk import RiskResult, classify_risk
-from layered_review_agent.pipeline.code_view import build_code_view
+from layered_review_agent.pipeline.test_gap import build_test_gaps
+from layered_review_agent.pipeline.volume_hint import build_volume_hint
 from layered_review_agent.state import machine as st
 
 _TITLE_MAX = 72

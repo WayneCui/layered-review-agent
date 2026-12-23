@@ -283,7 +283,7 @@ def _complete_packet_json(llm: LlmClient, user: str) -> dict[str, Any]:
     """One extra attempt on timeout / 429, then raise."""
     try:
         return llm.complete_json(SYSTEM, user)
-    except Exception as exc:  # noqa: BLE001 — classify, then retry or propagate
+    except Exception as exc:
         if not is_transient_llm_error(exc):
             raise
         _LOG.warning("attention packet LLM transient failure, retrying once: %s", exc)

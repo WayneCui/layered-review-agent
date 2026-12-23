@@ -8,8 +8,8 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from layered_review_agent.config import AgentConfig, LlmConfig
 from layered_review_agent.api.app import create_app
+from layered_review_agent.config import AgentConfig, LlmConfig
 from layered_review_agent.db.migrations import connect, init_db
 from layered_review_agent.db.repository import CardRepository
 from layered_review_agent.llm.client import FakeLlm
@@ -405,8 +405,8 @@ def test_knowledge_ok_requires_rollback_via_api(tmp_path: Path, git_repo: Path):
 
 
 def test_index_asset_urls_follow_file_hash(tmp_path: Path):
-    from layered_review_agent.api.app import static_fingerprint
     import layered_review_agent.api.app as api_app
+    from layered_review_agent.api.app import static_fingerprint
 
     cfg = AgentConfig(
         data_dir=tmp_path / "data",

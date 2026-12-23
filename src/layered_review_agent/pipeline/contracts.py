@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Any
 
 from layered_review_agent.git_source.diff import DiffSummary
@@ -18,11 +17,11 @@ _MAX_ITEMS = 20
 _SQL = re.compile(
     r"^\+\s*.*\b(CREATE\s+TABLE|ALTER\s+TABLE|ADD\s+COLUMN|DROP\s+COLUMN|"
     r"CREATE\s+INDEX|DROP\s+TABLE)\b",
-    re.I,
+    re.IGNORECASE,
 )
 _PROTO = re.compile(
     r"^\+\s*(optional|required|repeated|map<)\s+\S+\s+\w+\s*=\s*\d+",
-    re.I,
+    re.IGNORECASE,
 )
 _ENV_KEY = re.compile(r"^\+\s*([A-Z][A-Z0-9_]{2,})\s*=")
 _YAML_KEY = re.compile(r"^\+\s*([a-zA-Z_][\w.-]*)\s*:")
@@ -32,16 +31,16 @@ _DTO_FIELD = re.compile(
 )
 _FLAG = re.compile(
     r"^\+\s*.*\b(feature[_-]?flag|FeatureFlag|ff\.[a-z]|enable[A-Z]\w+)\b",
-    re.I,
+    re.IGNORECASE,
 )
 
 _DTO_PARTS = re.compile(
     r"(^|/)(dto|model|models|schema|schemas|types|entity|entities|vo|bean)s?(/|$)",
-    re.I,
+    re.IGNORECASE,
 )
-_SQL_PATH = re.compile(r"\.(sql)$|(^|/)(migration|migrations|schema)s?(/|$)", re.I)
-_PROTO_PATH = re.compile(r"\.proto$", re.I)
-_ENV_PATH = re.compile(r"(^|/)\.env|\.env\.|application.*\.(ya?ml|properties)$", re.I)
+_SQL_PATH = re.compile(r"\.(sql)$|(^|/)(migration|migrations|schema)s?(/|$)", re.IGNORECASE)
+_PROTO_PATH = re.compile(r"\.proto$", re.IGNORECASE)
+_ENV_PATH = re.compile(r"(^|/)\.env|\.env\.|application.*\.(ya?ml|properties)$", re.IGNORECASE)
 
 
 @dataclass
@@ -139,9 +138,8 @@ def _classify(path: str, line: str) -> tuple[str, str] | None:
         return "sql", "SQL/迁移"
     if _PROTO_PATH.search(n) and _PROTO.search(line):
         return "proto", "Protobuf"
-    if _ENV_PATH.search(n):
-        if _ENV_KEY.search(line) or _YAML_KEY.search(line):
-            return "config", "配置"
+    if _ENV_PATH.search(n) and (_ENV_KEY.search(line) or _YAML_KEY.search(line)):
+        return "config", "配置"
     if _FLAG.search(line):
         return "flag", "Feature flag"
     if _DTO_PARTS.search(n) and _DTO_FIELD.search(line):

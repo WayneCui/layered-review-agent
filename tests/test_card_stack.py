@@ -8,7 +8,11 @@ import pytest
 
 from layered_review_agent.db.migrations import connect, init_db
 from layered_review_agent.db.repository import CardRepository
-from layered_review_agent.pipeline.card_stack import StackError, stack_brief, validate_link
+from layered_review_agent.pipeline.card_stack import (
+    StackError,
+    stack_brief,
+    validate_link,
+)
 
 
 @pytest.fixture

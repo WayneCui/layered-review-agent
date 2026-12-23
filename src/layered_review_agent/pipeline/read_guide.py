@@ -28,7 +28,7 @@ _HTTP_DECO = re.compile(
     r"|@(?:Get|Post|Put|Patch|Delete|RequestMapping|GetMapping|PostMapping|"
     r"PutMapping|DeleteMapping|PatchMapping|RestController|Controller)\b"
     r"|(?:app|router)\.(?:get|post|put|patch|delete)\s*\(",
-    re.I,
+    re.IGNORECASE,
 )
 # Class-level @RestController is not a handler. Method mappings / listeners are.
 _METHOD_DECO = re.compile(
@@ -40,40 +40,40 @@ _METHOD_DECO = re.compile(
     r"Scheduled|Schedules|Cron|XxlJob|JobHandler)\b"
     r"|@click\.|@app\.task\b|@shared_task\b"
     r"|(?:app|router)\.(?:get|post|put|patch|delete)\s*\(",
-    re.I,
+    re.IGNORECASE,
 )
 _INJECT_FIELD = re.compile(
     r"(?:private|protected|public)\s+(?:static\s+)?(?:final\s+)?"
     r"(\w+)\s+(\w+)\s*[;=]",
 )
 _CLASS_ENTRY = re.compile(r"@(?:RestController|Controller)\b")
-_RPC_HIT = re.compile(r"\brpc\s+\w+|@grpc\.|ImplBase\b", re.I)
+_RPC_HIT = re.compile(r"\brpc\s+\w+|@grpc\.|ImplBase\b", re.IGNORECASE)
 _MSG_HIT = re.compile(
     r"@(?:KafkaListener|RabbitListener|RabbitHandler|JmsListener|"
     r"RocketMQMessageListener|EventListener|MessageMapping|SubscribeMapping)\b",
-    re.I,
+    re.IGNORECASE,
 )
-_CLI_HIT = re.compile(r"@click\.|typer\.Typer|app\.command\s*\(", re.I)
+_CLI_HIT = re.compile(r"@click\.|typer\.Typer|app\.command\s*\(", re.IGNORECASE)
 _JOB_HIT = re.compile(
     r"@(?:Scheduled|Schedules|Cron|XxlJob|JobHandler)\b"
     r"|@app\.task\b|@shared_task\b|crontab\s*\(",
-    re.I,
+    re.IGNORECASE,
 )
 _NEXT_DEF = re.compile(
     r"^\+\s*(?:export\s+)?(?:async\s+)?(?:def|function|fn|fun)\s+(\w+)",
-    re.M,
+    re.MULTILINE,
 )
 _ANY_DEF = re.compile(
     r"^[+\s]*(?:export\s+)?(?:async\s+)?(?:public\s+|private\s+|protected\s+)?"
     r"(?:static\s+)?(?:async\s+)?(?:def|function|fn|fun)\s+(\w+)"
     r"|^[+\s]*(?:public|protected|private|internal|open|override|suspend)"
     r"(?:[\w\s<>,?\[\].]+?)\s+(\w+)\s*\(",
-    re.M,
+    re.MULTILINE,
 )
 _CLASS_DEF = re.compile(
     r"^[+\s]*(?:export\s+)?(?:public\s+)?(?:abstract\s+)?"
     r"(?:class|interface)\s+(\w+)",
-    re.M,
+    re.MULTILINE,
 )
 _STEM_KIND = (
     (("controller", "resource", "endpoint", "servlet"), "http"),
@@ -544,9 +544,9 @@ def _role(path: str, blob: str) -> str:
     stem = Path(n).stem
     raw_stem = Path(str(path).replace("\\", "/")).stem
     parts = {p.lower() for p in Path(n).parts}
-    if stem.startswith("test_") or stem.endswith("_test") or stem.endswith(".test"):
+    if stem.startswith("test_") or stem.endswith(("_test", ".test")):
         return "test"
-    if stem.endswith("_spec") or stem.endswith(".spec") or n.endswith(".test.js"):
+    if stem.endswith(("_spec", ".spec")) or n.endswith(".test.js"):
         return "test"
     if raw_stem.endswith(("Test", "Tests", "IT", "Spec")):
         return "test"
@@ -800,7 +800,7 @@ def _file_patches(patch: str) -> dict[str, str]:
     out: dict[str, str] = {}
     if not patch.strip():
         return out
-    chunks = re.split(r"(?=^diff --git )", patch, flags=re.M)
+    chunks = re.split(r"(?=^diff --git )", patch, flags=re.MULTILINE)
     for chunk in chunks:
         first = next((ln for ln in chunk.splitlines() if ln.strip()), "")
         m = _GIT_B.match(first)

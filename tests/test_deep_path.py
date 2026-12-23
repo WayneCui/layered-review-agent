@@ -344,8 +344,9 @@ def test_packet_llm_timeout_retries_once(orch: Orchestrator, tmp_path: Path):
 
 
 def test_transient_llm_error_kinds():
-    from layered_review_agent.llm.client import is_transient_llm_error
     import httpx
+
+    from layered_review_agent.llm.client import is_transient_llm_error
 
     assert is_transient_llm_error(TimeoutError("timed out"))
     assert is_transient_llm_error(RuntimeError("429 Too Many Requests"))

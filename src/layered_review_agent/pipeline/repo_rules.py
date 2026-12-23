@@ -33,9 +33,9 @@ _HEADING = re.compile(r"^(#{1,6})\s+(.+)$")
 _BULLET = re.compile(r"^\s*(?:[-*+]|\d+\.)\s+")
 _INVARIANT = re.compile(
     r"不变量|不得|禁止|必须|MUST NOT|MUST\b|Never |Don't |Do not |不做|不要",
-    re.I,
+    re.IGNORECASE,
 )
-_FRONT = re.compile(r"^---\n.*?\n---\n", re.S)
+_FRONT = re.compile(r"^---\n.*?\n---\n", re.DOTALL)
 _STANDING = frozenset(
     {"AGENTS.md", "CLAUDE.md", "ARCHITECTURE.md", "CONTRIBUTING.md"}
 )

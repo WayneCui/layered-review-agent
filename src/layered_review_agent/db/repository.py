@@ -342,29 +342,24 @@ class CardRepository:
 
     @staticmethod
     def _row_to_card(row: sqlite3.Row) -> dict[str, Any]:
+        data = dict(row)
         return {
-            "id": row["id"],
-            "repo_path": row["repo_path"],
-            "repo_name": row["repo_name"],
-            "base_ref": row["base_ref"],
-            "head_ref": row["head_ref"],
-            "mode": row["mode"],
-            "title": row["title"],
-            "status": row["status"],
-            "risk_tier": row["risk_tier"],
-            "block_reason": row["block_reason"],
-            "acceptance_criteria": row["acceptance_criteria"],
-            "change_motivation": row["change_motivation"]
-            if "change_motivation" in row.keys()
-            else "",
-            "rollback_plan": row["rollback_plan"]
-            if "rollback_plan" in row.keys()
-            else "",
-            "batch_id": row["batch_id"] if "batch_id" in row.keys() else "",
-            "depends_on_card_id": row["depends_on_card_id"]
-            if "depends_on_card_id" in row.keys()
-            else "",
-            "loc_stats": json.loads(row["loc_stats"] or "{}"),
-            "created_at": row["created_at"],
-            "updated_at": row["updated_at"],
+            "id": data["id"],
+            "repo_path": data["repo_path"],
+            "repo_name": data["repo_name"],
+            "base_ref": data["base_ref"],
+            "head_ref": data["head_ref"],
+            "mode": data["mode"],
+            "title": data["title"],
+            "status": data["status"],
+            "risk_tier": data["risk_tier"],
+            "block_reason": data["block_reason"],
+            "acceptance_criteria": data["acceptance_criteria"],
+            "change_motivation": data.get("change_motivation") or "",
+            "rollback_plan": data.get("rollback_plan") or "",
+            "batch_id": data.get("batch_id") or "",
+            "depends_on_card_id": data.get("depends_on_card_id") or "",
+            "loc_stats": json.loads(data["loc_stats"] or "{}"),
+            "created_at": data["created_at"],
+            "updated_at": data["updated_at"],
         }

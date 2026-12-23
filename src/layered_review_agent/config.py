@@ -155,7 +155,7 @@ def load_config(path: Path | None = None) -> AgentConfig:
         with path.open(encoding="utf-8") as f:
             loaded = yaml.safe_load(f) or {}
             if not isinstance(loaded, dict):
-                raise ValueError(f"config must be a mapping: {path}")
+                raise TypeError(f"config must be a mapping: {path}")
             raw = loaded
 
     data_dir = _resolve_against_config(Path(raw.get("data_dir", "data")), path)

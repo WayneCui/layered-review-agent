@@ -73,6 +73,8 @@ layered-review-agent serve --repo . --no-import
 ## 测试
 
 ```bash
+uv sync --extra dev
+uv run ruff check src tests
 uv run pytest -q
 ```
 

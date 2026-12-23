@@ -12,22 +12,22 @@ R3_PATH = re.compile(
     r"(auth|oauth|permission|rbac|acl|payment|billing|stripe|paypal|"
     r"secret|credential|\.env|keystore|migration|migrate|"
     r"public.?api|openapi|webhook)",
-    re.I,
+    re.IGNORECASE,
 )
 R2_PATH = re.compile(
     r"(schema|model|entity|concurrent|lock|mutex|queue|"
     r"error.?handl|retry|transaction|dockerfile|compose|"
     r"requirements\.|package\.json|go\.mod|Cargo\.toml|pyproject)",
-    re.I,
+    re.IGNORECASE,
 )
 R0_ONLY = re.compile(
     r"(\.lock$|package-lock\.json$|pnpm-lock\.yaml$|yarn\.lock$|"
     r"Cargo\.lock$|poetry\.lock$|\.svg$|\.png$|\.jpg$|"
     r"prettier|eslint\.cache|LICENSE|CHANGELOG)",
-    re.I,
+    re.IGNORECASE,
 )
-PROSE_ONLY = re.compile(r"(\.md$|\.rst$|\.txt$|\.adoc$)", re.I)
-FORMAT_HINT = re.compile(r"(format|prettier|eslint --fix|black|ruff format)", re.I)
+PROSE_ONLY = re.compile(r"(\.md$|\.rst$|\.txt$|\.adoc$)", re.IGNORECASE)
+FORMAT_HINT = re.compile(r"(format|prettier|eslint --fix|black|ruff format)", re.IGNORECASE)
 
 
 @dataclass
@@ -67,10 +67,13 @@ def classify_risk(diff: DiffSummary) -> RiskResult:
         return RiskResult(tier="R0", reasons=reasons, route="done")
 
     # Markdown / prose is a public contract — skim, do not auto-complete
-    if files and all(PROSE_ONLY.search(f) or R0_ONLY.search(f) for f in files):
-        if any(PROSE_ONLY.search(f) for f in files):
-            reasons.append("prose_needs_semantic_review")
-            return RiskResult(tier="R1", reasons=reasons, route="skim")
+    if (
+        files
+        and all(PROSE_ONLY.search(f) or R0_ONLY.search(f) for f in files)
+        and any(PROSE_ONLY.search(f) for f in files)
+    ):
+        reasons.append("prose_needs_semantic_review")
+        return RiskResult(tier="R1", reasons=reasons, route="skim")
 
     if any(R2_PATH.search(f) for f in files):
         hits = [f for f in files if R2_PATH.search(f)]

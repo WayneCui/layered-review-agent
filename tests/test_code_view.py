@@ -19,17 +19,17 @@ from layered_review_agent.pipeline.code_view import (
 
 
 def _diff(**kwargs) -> DiffSummary:
-    defaults = dict(
-        repo_path=Path("."),
-        repo_name="demo",
-        base_ref="main",
-        head_ref="HEAD",
-        mode="branch",
-        title="auth change",
-        files=["src/auth/login.py"],
-        additions=10,
-        deletions=2,
-        patch=(
+    defaults = {
+        "repo_path": Path("."),
+        "repo_name": "demo",
+        "base_ref": "main",
+        "head_ref": "HEAD",
+        "mode": "branch",
+        "title": "auth change",
+        "files": ["src/auth/login.py"],
+        "additions": 10,
+        "deletions": 2,
+        "patch": (
             "diff --git a/src/auth/login.py b/src/auth/login.py\n"
             "--- a/src/auth/login.py\n"
             "+++ b/src/auth/login.py\n"
@@ -39,8 +39,8 @@ def _diff(**kwargs) -> DiffSummary:
             "+def login(user):\n"
             "+    return TokenStore()\n"
         ),
-        commit_subject="tighten login",
-    )
+        "commit_subject": "tighten login",
+    }
     defaults.update(kwargs)
     return DiffSummary(**defaults)
 

@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Any
 
 _HUNK_HEADER = re.compile(
     r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(.*)$"
@@ -237,6 +238,6 @@ def format_hunks_for_prompt(
 
 def _strip_ab_prefix(path: str) -> str:
     p = path.strip()
-    if p.startswith("a/") or p.startswith("b/"):
+    if p.startswith(("a/", "b/")):
         return p[2:]
     return p

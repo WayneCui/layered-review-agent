@@ -12,19 +12,19 @@ from layered_review_agent.pipeline.risk import RiskResult, classify_risk
 
 
 def _diff(**kwargs) -> DiffSummary:
-    defaults = dict(
-        repo_path=Path("."),
-        repo_name="demo",
-        base_ref="main",
-        head_ref="HEAD",
-        mode="branch",
-        title="t",
-        files=["src/foo.py"],
-        additions=3,
-        deletions=1,
-        patch="+def foo():\n+    pass\n",
-        commit_subject="x",
-    )
+    defaults = {
+        "repo_path": Path("."),
+        "repo_name": "demo",
+        "base_ref": "main",
+        "head_ref": "HEAD",
+        "mode": "branch",
+        "title": "t",
+        "files": ["src/foo.py"],
+        "additions": 3,
+        "deletions": 1,
+        "patch": "+def foo():\n+    pass\n",
+        "commit_subject": "x",
+    }
     defaults.update(kwargs)
     return DiffSummary(**defaults)
 

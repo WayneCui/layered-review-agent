@@ -98,8 +98,7 @@ def editor_open_url(
     if target is None:
         return None
     n = int(line) if line else 1
-    if n < 1:
-        n = 1
+    n = max(n, 1)
     ed = editor or detect_editor(repo_path, rel_path)
     path = quote(str(target), safe="/")
     if ed == "idea":

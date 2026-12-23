@@ -22,18 +22,18 @@ from layered_review_agent.git_source.hunks import (
 )
 from layered_review_agent.git_source.refs import (
     CommitInfo,
+    commit_message_payload,
     commit_parent,
     list_branches,
     list_commits,
-    commit_message_payload,
     same_revision,
     spec_from_commit_message,
 )
 from layered_review_agent.git_source.scope import ChangeScope, collect_change_scope
 
 __all__ = [
-    "CommitInfo",
     "ChangeScope",
+    "CommitInfo",
     "DiffHunk",
     "DiffSummary",
     "GitSourceError",

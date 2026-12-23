@@ -5,7 +5,7 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
-from layered_review_agent.git_source.diff import DiffSummary, collect_diff
+from layered_review_agent.git_source.diff import collect_diff
 from layered_review_agent.pipeline.test_gap import build_test_gaps
 
 
