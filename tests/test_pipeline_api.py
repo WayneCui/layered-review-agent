@@ -347,3 +347,77 @@ def test_board_filters_by_repo(tmp_path: Path):
     ids_b = {c["id"] for col in board_b["columns"] for c in col["cards"]}
     assert id_b in ids_b
     assert id_a not in ids_b
+
+
+def test_import_rejects_release_context_fields(tmp_path: Path, git_repo: Path):
+    cfg = AgentConfig(
+        data_dir=tmp_path / "data",
+        db_path=tmp_path / "data" / "review.db",
+        llm=LlmConfig(enabled=False),
+    )
+    client = TestClient(create_app(cfg))
+    r = client.post(
+        "/api/cards/import",
+        json={
+            "repo_path": str(git_repo),
+            "mode": "dirty",
+            "change_motivation": "prefilled by importer",
+            "rollback_plan": "git revert",
+        },
+    )
+    assert r.status_code == 422
+
+
+def test_knowledge_ok_requires_rollback_via_api(tmp_path: Path, git_repo: Path):
+    cfg = AgentConfig(
+        data_dir=tmp_path / "data",
+        db_path=tmp_path / "data" / "review.db",
+        llm=LlmConfig(enabled=False),
+    )
+    client = TestClient(create_app(cfg))
+    card_id = client.post(
+        "/api/cards/import",
+        json={"repo_path": str(git_repo), "mode": "dirty"},
+    ).json()["id"]
+    ran = client.post(f"/api/cards/{card_id}/run")
+    assert ran.status_code == 200
+    assert ran.json()["card"]["status"] == "l5_knowledge"
+    assert ran.json()["card"]["rollback_plan"] == ""
+
+    blocked = client.post(
+        f"/api/cards/{card_id}/advance",
+        json={"action": "knowledge_ok"},
+    )
+    assert blocked.status_code == 400
+    assert "回滚" in blocked.json()["detail"]
+
+    saved = client.post(
+        f"/api/cards/{card_id}/release-context",
+        json={"change_motivation": "", "rollback_plan": "git checkout -- README.md"},
+    )
+    assert saved.status_code == 200
+    done = client.post(
+        f"/api/cards/{card_id}/advance",
+        json={"action": "knowledge_ok"},
+    )
+    assert done.status_code == 200
+    assert done.json()["card"]["status"] == "done"
+
+
+def test_index_asset_urls_follow_file_hash(tmp_path: Path):
+    from layered_review_agent.api.app import static_fingerprint
+    import layered_review_agent.api.app as api_app
+
+    cfg = AgentConfig(
+        data_dir=tmp_path / "data",
+        db_path=tmp_path / "data" / "review.db",
+        llm=LlmConfig(enabled=False),
+    )
+    client = TestClient(create_app(cfg))
+    html = client.get("/").text
+    static_dir = Path(api_app.__file__).resolve().parent.parent / "web" / "static"
+    js_ver = static_fingerprint(static_dir / "app.js")
+    css_ver = static_fingerprint(static_dir / "styles.css")
+    assert f"/static/app.js?v={js_ver}" in html
+    assert f"/static/styles.css?v={css_ver}" in html
+    assert "jev-1" not in html

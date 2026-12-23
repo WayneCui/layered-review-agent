@@ -3,15 +3,17 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
+import hashlib
 import logging
 from pathlib import Path
+import re
 from typing import Any
 import threading
 
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from layered_review_agent.config import AgentConfig, load_config
 from layered_review_agent.db.migrations import connect, init_db
@@ -35,17 +37,38 @@ from layered_review_agent.pipeline.card_stack import stack_brief
 from layered_review_agent.state.machine import BOARD_COLUMNS, COLUMN_LABELS
 
 _LOG = logging.getLogger(__name__)
+_STATIC_ASSET_REF = re.compile(
+    r'(?P<attr>(?:href|src)=")(?P<url>/static/(?P<name>styles\.css|app\.js))'
+    r'(?:\?[^"]*)?(?P<end>")'
+)
+
+
+def static_fingerprint(path: Path) -> str:
+    """Short content hash used as a cache-busting query on board assets."""
+    return hashlib.sha256(path.read_bytes()).hexdigest()[:12]
+
+
+def render_index(static_dir: Path) -> str:
+    """Serve index.html with asset URLs keyed by file content, not a manual tag."""
+    html = (static_dir / "index.html").read_text(encoding="utf-8")
+
+    def _rewrite(match: re.Match[str]) -> str:
+        name = match.group("name")
+        version = static_fingerprint(static_dir / name)
+        return f'{match.group("attr")}{match.group("url")}?v={version}{match.group("end")}'
+
+    return _STATIC_ASSET_REF.sub(_rewrite, html)
 
 
 class ImportBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     repo_path: str
     mode: str = Field(default="branch", pattern="^(branch|dirty)$")
     base_ref: str | None = None
     head_ref: str = "HEAD"
     commit_sha: str | None = None  # set: parent..sha; omit: base...head stacked diff
     acceptance_criteria: str = ""
-    change_motivation: str = ""
-    rollback_plan: str = ""
     spec_mode: str = "shared"  # shared | per_commit
     title: str | None = None
     depends_on_card_id: str = ""
@@ -259,8 +282,6 @@ def create_app(config: AgentConfig | None = None) -> FastAPI:
                 base_ref=base_ref,
                 head_ref=head_ref,
                 acceptance_criteria=criteria,
-                change_motivation=body.change_motivation,
-                rollback_plan=body.rollback_plan,
                 title=body.title,
                 depends_on_card_id=body.depends_on_card_id,
             )
@@ -546,9 +567,9 @@ def create_app(config: AgentConfig | None = None) -> FastAPI:
         return {"card": card}
 
     @app.get("/")
-    def index() -> FileResponse:
-        return FileResponse(
-            static_dir / "index.html",
+    def index() -> HTMLResponse:
+        return HTMLResponse(
+            render_index(static_dir),
             headers={"Cache-Control": "no-store"},
         )
 

@@ -38,7 +38,7 @@ Config: `$LRA_HOME/config/agent.yaml` (or `$LRA_CONFIG`)
 If the CLI is on `PATH`, `layered-review-agent -c "$LRA_HOME/config/agent.yaml" serve --repo "$GIT_ROOT"` is equivalent. Prefer the venv binary when unsure.
 
 3. If the command starts uvicorn, leave it running in the background. If it prints `rebound existing board`, the existing process is enough.
-4. Open `http://127.0.0.1:8765/` (or the host/port the CLI printed). Tell the user: 顶栏已填当前仓库；有变更时 Inbox 会多一张卡，自行点 Run。看板「刷新」不会重载 JS，改过静态文件需硬刷新。
+4. Open `http://127.0.0.1:8765/` (or the host/port the CLI printed). Tell the user: 顶栏已填当前仓库；有变更时 Inbox 会多一张卡，自行点 Run。
 
 ## Do not
 
