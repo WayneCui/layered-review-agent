@@ -10,6 +10,7 @@ from layered_review_agent.state.machine import COLUMN_LABELS
 class CardRepo(Protocol):
     def get_card(self, card_id: str) -> dict[str, Any] | None: ...
     def latest_artifact(self, card_id: str, kind: str) -> dict[str, Any] | None: ...
+    def clear_depends_on(self, parent_id: str) -> None: ...
 
 
 class StackError(ValueError):
@@ -101,6 +102,4 @@ def stack_brief(card: dict[str, Any], repo: CardRepo) -> dict[str, Any] | None:
 
 def clear_parent_refs(repo: CardRepo, deleted_id: str) -> None:
     """Clear depends_on pointing at deleted card. Caller commits."""
-    if not hasattr(repo, "clear_depends_on"):
-        return
-    repo.clear_depends_on(deleted_id)  # type: ignore[attr-defined]
+    repo.clear_depends_on(deleted_id)

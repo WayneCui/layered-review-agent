@@ -1,0 +1,96 @@
+        <!-- Author quiz / L5 -->
+        <template v-if="latestArtifact('author_quiz')">
+          <h3>L5 知识确认 <span class="trust human">须人工判断</span></h3>
+          <div class="artifact release-context">
+            <p class="muted recitation-hint">
+              以下由使用 Agent 的人填写（勿让 AI 代写）：为什么改、影响范围、如何安全回滚。
+            </p>
+            <label class="stack-label">变更动机（为什么 / 范围）
+              <textarea
+                v-model="motivationDraft"
+                rows="3"
+                placeholder="业务诉求、为什么是现在、可能影响哪些用户功能…"
+                :disabled="detail.card.status !== 'l5_knowledge' && detail.card.status !== 'waiting_human'"
+              ></textarea>
+            </label>
+            <label class="stack-label">安全回滚方案
+              <textarea
+                v-model="rollbackDraft"
+                rows="3"
+                placeholder="如何 revert / 关特性开关 / 必要的数据修复步骤…"
+                :disabled="detail.card.status !== 'l5_knowledge' && detail.card.status !== 'waiting_human'"
+              ></textarea>
+            </label>
+            <div class="recitation-actions">
+              <button
+                type="button"
+                class="btn sm"
+                @click="saveReleaseContext"
+                :disabled="busy || releaseContextUnchanged()"
+              >保存发布上下文</button>
+              <span class="muted" v-if="!canKnowledgeOk(detail.card) && detail.card.status === 'l5_knowledge'">
+                {{ knowledgeOkHint(detail.card) }}
+              </span>
+            </div>
+          </div>
+          <div class="artifact">
+            <p class="muted">{{ artifactFields('author_quiz').instruction }}</p>
+            <ol class="check-list">
+              <li v-for="(q, i) in artifactFields('author_quiz').questions" :key="i">
+                <label>
+                  <input type="checkbox" :checked="(checklist.author_quiz || [])[i] || false" @change="toggleCheck('author_quiz', i)">
+                  <span :class="{ done: (checklist.author_quiz || [])[i] }">{{ q }}</span>
+                </label>
+              </li>
+            </ol>
+            <details class="file-toggle">
+              <summary>口述整理（可选）</summary>
+              <p class="muted recitation-hint">
+                点下方文本框，用系统输入法的语音输入把口述打进去，再点「整理要点」。
+                整理只用口述原文，不会根据 diff 代答。
+              </p>
+              <textarea
+                class="recitation-input"
+                v-model="recitationTranscript"
+                rows="6"
+                placeholder="点此后用输入法语音输入…"
+                :disabled="detail.card.status !== 'l5_knowledge'"
+              ></textarea>
+              <div class="recitation-actions">
+                <button
+                  class="btn sm"
+                  v-if="detail.card.status === 'l5_knowledge'"
+                  @click="organizeRecitation"
+                  :disabled="busy || !recitationTranscript.trim()"
+                >整理要点</button>
+                <span class="muted" v-else>卡片进入 L5 确认后可整理口述。</span>
+              </div>
+              <template v-if="latestArtifact('recitation_notes')">
+                <p v-if="artifactFields('recitation_notes').error" class="muted">
+                  整理时出错（{{ artifactFields('recitation_notes').error }}），口述原文已保留。
+                </p>
+                <p v-if="artifactFields('recitation_notes').summary" class="summary-line">
+                  {{ artifactFields('recitation_notes').summary }}
+                </p>
+                <ul class="reason-list recitation-answers">
+                  <li v-for="(a, i) in (artifactFields('recitation_notes').answers || [])" :key="i">
+                    <span class="pill" :class="recitationStatusClass(a.status)">{{ a.status_zh || a.status }}</span>
+                    {{ a.question }}
+                    <ul v-if="(a.points || []).length">
+                      <li v-for="(p, j) in a.points" :key="j">{{ p }}</li>
+                    </ul>
+                    <span v-if="a.gap" class="gap">缺口：{{ a.gap }}</span>
+                  </li>
+                </ul>
+              </template>
+            </details>
+          </div>
+        </template>
+
+        <!-- Human decision -->
+        <template v-if="latestArtifact('human_decision')">
+          <h3>人工记录 <span class="trust human">须人工判断</span></h3>
+          <div class="artifact">
+            <pre class="mono small">{{ pretty(artifactFields('human_decision')) }}</pre>
+          </div>
+        </template>

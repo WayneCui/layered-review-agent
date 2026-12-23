@@ -561,12 +561,12 @@ def _to_mermaid(
         for path in _direct_targets(anchor, changed):
             link(src, ch_by_path.get(path, ""), seen_nid)
     for mid, nid in zip(mids, mid_ids, strict=False):
-        seen_nid: set[str] = set()
-        wanted: set[str] = set()
+        seen_mid: set[str] = set()
+        wanted_mid: set[str] = set()
         for origin in mid.get("origins") or []:
-            wanted |= _stem_aliases(str(origin))
-        for path in _match_changed(wanted, changed):
-            link(nid, ch_by_path.get(path, ""), seen_nid)
+            wanted_mid |= _stem_aliases(str(origin))
+        for path in _match_changed(wanted_mid, changed):
+            link(nid, ch_by_path.get(path, ""), seen_mid)
     for src_path, dst_path in change_edges or []:
         link(ch_by_path.get(src_path, ""), ch_by_path.get(dst_path, ""), set())
     for src_path, dep in dep_edges or []:

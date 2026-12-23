@@ -142,8 +142,8 @@ def build_attention_packet(
             lines.append(f"- [{sev}] {j['text']}")
         user += "\n\n" + "\n".join(lines)
     raw, packet_error = attempt(lambda: _complete_packet_json(llm, user))
-    if packet_error is not None:
-        _LOG.warning("attention packet LLM failed: %s", packet_error)
+    if packet_error is not None or raw is None:
+        _LOG.warning("attention packet LLM failed: %s", packet_error or "empty packet")
         return fallback_attention_packet(
             diff,
             intent=intent,
@@ -151,7 +151,7 @@ def build_attention_packet(
             mech=mech,
             omitted=omitted,
             gate_warnings=gate_warnings,
-            error=str(packet_error),
+            error=str(packet_error or "empty packet"),
             hunks=hunks,
             repo_rules=repo_rules,
             previous_judges=previous_judges,

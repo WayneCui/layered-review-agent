@@ -343,4 +343,7 @@ def retry_code_view(orch, card_id: str) -> dict[str, Any]:
     if payload.get("skipped"):
         note += f" ({payload.get('reason') or 'skipped'})"
     orch.repo.log_event(card_id, "code_view_retry", note)
-    return orch.repo.get_card(card_id)  # type: ignore[return-value]
+    card = orch.repo.get_card(card_id)
+    if card is None:
+        raise KeyError(card_id)
+    return card

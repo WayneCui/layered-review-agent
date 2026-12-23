@@ -143,7 +143,7 @@ def _paired_source(test_path: str) -> str:
     name = p.name
     for suffix in (".test.ts", ".spec.ts", ".test.js", ".spec.js", ".test.py"):
         if name.endswith(suffix):
-            return str(p.parent.parent / "src" / name[: -len(suffix)] + ".ts")
+            return str(p.parent.parent / "src" / (name[: -len(suffix)] + ".ts"))
     if name.startswith("test_") and name.endswith(".py"):
         return str(p.parent / name[5:])
     return test_path

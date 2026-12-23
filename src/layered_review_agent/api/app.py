@@ -41,6 +41,7 @@ _STATIC_ASSET_REF = re.compile(
     r'(?P<attr>(?:href|src)=")(?P<url>/static/(?P<name>[\w.-]+\.(?:css|js)))'
     r'(?:\?[^"]*)?(?P<end>")'
 )
+_HTML_INCLUDE = re.compile(r"<!-- include:([\w.-]+\.html) -->")
 
 
 def static_fingerprint(path: Path) -> str:
@@ -48,9 +49,27 @@ def static_fingerprint(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()[:12]
 
 
+def _expand_includes(html: str, static_dir: Path) -> str:
+    def _include(match: re.Match[str]) -> str:
+        name = match.group(1)
+        path = (static_dir / name).resolve()
+        if path.parent != static_dir.resolve() or not path.is_file():
+            raise FileNotFoundError(f"missing board partial: {name}")
+        return path.read_text(encoding="utf-8")
+
+    prev = None
+    while prev != html:
+        prev = html
+        html = _HTML_INCLUDE.sub(_include, html)
+    return html
+
+
 def render_index(static_dir: Path) -> str:
-    """Serve index.html with asset URLs keyed by file content, not a manual tag."""
-    html = (static_dir / "index.html").read_text(encoding="utf-8")
+    """Serve index.html with partials inlined and asset URLs keyed by file content."""
+    html = _expand_includes(
+        (static_dir / "index.html").read_text(encoding="utf-8"),
+        static_dir,
+    )
 
     def _rewrite(match: re.Match[str]) -> str:
         name = match.group("name")

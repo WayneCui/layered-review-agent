@@ -16,6 +16,8 @@ dependencies = [
 dev = [
     "pytest>=8.0",
     "ruff>=0.17.8",
+    "mypy>=1.14.0",
+    "types-PyYAML>=6.0",
     "playwright>=1.49.0",
 ]
 
@@ -42,3 +44,12 @@ src = ["src", "tests", "scripts"]
 
 [tool.ruff.lint]
 # Default ruff set. Keep `uv run ruff check src tests scripts` green.
+
+[tool.mypy]
+python_version = "3.12"
+mypy_path = "src"
+packages = ["layered_review_agent"]
+warn_unused_ignores = true
+warn_redundant_casts = true
+no_implicit_optional = true
+check_untyped_defs = true

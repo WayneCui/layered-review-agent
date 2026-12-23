@@ -38,8 +38,11 @@ class JevResult:
         row = self.answers.get(qid) or {}
         if row.get("type") != "noul":
             return None
+        value = row.get("noul")
+        if value is None:
+            return None
         try:
-            return float(row.get("noul"))
+            return float(value)
         except (TypeError, ValueError):
             return None
 
@@ -47,8 +50,11 @@ class JevResult:
         row = self.answers.get(qid) or {}
         if row.get("type") != "score":
             return None
+        value = row.get("score")
+        if value is None:
+            return None
         try:
-            return float(row.get("score"))
+            return float(value)
         except (TypeError, ValueError):
             return None
 

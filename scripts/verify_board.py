@@ -20,6 +20,8 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+from layered_review_agent.web.feature_map import feature
+
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = ROOT / "tests" / "fixtures" / "locate_java"
 DEFAULT_OUT = ROOT / "artifacts" / "board-verify"
@@ -214,13 +216,13 @@ def run_browser(base: str, repo: Path, out: Path) -> dict[str, str]:
         page.get_by_role("button", name="导入单卡").click()
         inbox = page.locator(".column").filter(has_text="收件箱")
         inbox.locator(".card").first.wait_for()
-        _assert_text(page, "收件箱")
+        _assert_text(page, feature("inbox").name)
         if inbox.locator(".card").count() < 1:
             raise AssertionError("Inbox has no card after import")
         _shot(page, shots["inbox"])
 
         inbox.locator(".card").first.get_by_role("button", name="Run").click()
-        waiting = page.locator(".column").filter(has_text="待人工")
+        waiting = page.locator(".column").filter(has_text=feature("waiting_human").name)
         try:
             waiting.locator(".card").first.wait_for(timeout=60_000)
         except Exception as exc:
@@ -233,14 +235,16 @@ def run_browser(base: str, repo: Path, out: Path) -> dict[str, str]:
                 f"card did not reach 待人工. UI error: {err}"
             ) from exc
         waiting.locator(".card").first.click()
-        page.get_by_role("heading", name="审阅简报").wait_for()
+        page.get_by_role("heading", name=feature("briefing").name).wait_for()
         page.get_by_role("button", name="最大化").click()
-        _assert_text(page, "审阅简报")
-        _assert_text(page, "变更定位图")
+        _assert_text(page, feature("briefing").name)
+        _assert_text(page, feature("locate_map").name)
         _assert_text(page, "CatalogController")
         _shot(page, shots["briefing"], page.locator(".drawer-panel"))
 
-        locate = page.locator(".artifact-kind.sub").filter(has_text="变更定位图")
+        locate = page.locator(".artifact-kind.sub").filter(
+            has_text=feature("locate_map").name
+        )
         locate.scroll_into_view_if_needed()
         page.locator(".drawer-panel .mermaid-wrap svg").first.wait_for(timeout=15_000)
         locate.get_by_role("button", name="放大").click()
@@ -252,20 +256,22 @@ def run_browser(base: str, repo: Path, out: Path) -> dict[str, str]:
         # Drawer covers the board; finish from the waiting-human card.
         page.get_by_role("button", name="关闭").click()
         waiting.locator(".card").first.locator("button").filter(
-            has_text="完成精读"
+            has_text=feature("finish_review").name
         ).or_(
-            waiting.locator(".card").first.locator("button").filter(has_text="带着意见通过")
+            waiting.locator(".card").first.locator("button").filter(
+                has_text=feature("finish_review").aliases[0]
+            )
         ).or_(
             waiting.locator(".card").first.locator("button").filter(has_text="有 critical")
         ).click()
         l5 = page.locator(".column").filter(has_text="L5 确认")
         l5.locator(".card").first.wait_for(timeout=15_000)
         l5.locator(".card").first.click()
-        page.get_by_role("heading", name="L5 知识确认").wait_for()
+        page.get_by_role("heading", name=feature("l5").name).wait_for()
         page.get_by_role("button", name="最大化").click()
-        page.get_by_role("heading", name="L5 知识确认").scroll_into_view_if_needed()
-        _assert_text(page, "变更动机")
-        _assert_text(page, "安全回滚方案")
+        page.get_by_role("heading", name=feature("l5").name).scroll_into_view_if_needed()
+        _assert_text(page, feature("release_context").aliases[0])
+        _assert_text(page, feature("release_context").aliases[1])
         motivation = page.locator(".release-context textarea").nth(0)
         rollback = page.locator(".release-context textarea").nth(1)
         motivation.click()
@@ -276,24 +282,26 @@ def run_browser(base: str, repo: Path, out: Path) -> dict[str, str]:
         )
         if not motivation.input_value().strip() or not rollback.input_value().strip():
             raise AssertionError("L5 drafts did not take the typed motivation/rollback")
-        save = page.get_by_role("button", name="保存发布上下文")
+        save = page.get_by_role("button", name=feature("release_context").name)
         if save.is_disabled():
             raise AssertionError("保存发布上下文 stayed disabled after drafts were filled")
         save.click()
+        confirm_label = feature("knowledge_ok").name
         page.wait_for_function(
-            """() => {
+            """(label) => {
               const buttons = [...document.querySelectorAll('button')]
-                .filter((el) => el.textContent.trim() === '审阅者已确认');
+                .filter((el) => el.textContent.trim() === label);
               return buttons.some((el) => !el.disabled);
             }""",
+            arg=confirm_label,
             timeout=10_000,
         )
-        page.get_by_role("heading", name="L5 知识确认").scroll_into_view_if_needed()
+        page.get_by_role("heading", name=feature("l5").name).scroll_into_view_if_needed()
         _shot(page, shots["l5"], page.locator(".drawer-panel"))
         page.get_by_role("button", name="关闭").click()
         confirm = page.locator(".column").filter(has_text="L5 确认").locator(
             ".card"
-        ).first.get_by_role("button", name="审阅者已确认")
+        ).first.get_by_role("button", name=feature("knowledge_ok").name)
         if confirm.is_disabled():
             raise AssertionError("L5 confirm stayed disabled after rollback was filled")
         confirm.click()

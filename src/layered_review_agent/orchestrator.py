@@ -348,7 +348,9 @@ class Orchestrator:
         safety = 0
         while safety < 12:
             safety += 1
-            card = self.repo.get_card(card_id)  # type: ignore[assignment]
+            card = self.repo.get_card(card_id)
+            if card is None:
+                raise KeyError(card_id)
             status = card["status"]
             if status in (st.DONE, st.BLOCKED, st.WAITING_HUMAN, st.L5_KNOWLEDGE):
                 break
@@ -362,7 +364,10 @@ class Orchestrator:
                 step_l4(self, card)
             else:
                 break
-        return self.repo.get_card(card_id)  # type: ignore[return-value]
+        card = self.repo.get_card(card_id)
+        if card is None:
+            raise KeyError(card_id)
+        return card
 
     def retry_code_view(self, card_id: str) -> dict[str, Any]:
         return retry_code_view(self, card_id)

@@ -72,7 +72,7 @@ class CardRepository:
             )
             self.add_event(card_id, "created", None, status, "card imported")
             self.conn.commit()
-            return self.get_card(card_id)  # type: ignore[return-value]
+            return self.require_card(card_id)
 
     def delete_card(self, card_id: str) -> bool:
         """Hard-delete a card. Clears child depends_on refs. Returns False if missing."""
@@ -105,6 +105,12 @@ class CardRepository:
             if row is None:
                 return None
             return self._row_to_card(row)
+
+    def require_card(self, card_id: str) -> dict[str, Any]:
+        card = self.get_card(card_id)
+        if card is None:
+            raise KeyError(f"card not found: {card_id}")
+        return card
 
     def list_cards(self) -> list[dict[str, Any]]:
         with self._lock:
@@ -154,7 +160,7 @@ class CardRepository:
             )
             self.add_event(card_id, "transition", from_status, to_status, message)
             self.conn.commit()
-            return self.get_card(card_id)  # type: ignore[return-value]
+            return self.require_card(card_id)
 
     def update_fields(self, card_id: str, **kwargs: Any) -> dict[str, Any]:
         card = self.get_card(card_id)
@@ -189,7 +195,7 @@ class CardRepository:
             values,
         )
         self.conn.commit()
-        return self.get_card(card_id)  # type: ignore[return-value]
+        return self.require_card(card_id)
 
     def log_event(self, card_id: str, event_type: str, message: str = "") -> None:
         with self._lock:

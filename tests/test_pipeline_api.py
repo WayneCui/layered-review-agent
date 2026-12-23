@@ -428,3 +428,6 @@ def test_index_asset_urls_follow_file_hash(tmp_path: Path):
         ver = static_fingerprint(static_dir / name)
         assert f"/static/{name}?v={ver}" in html
     assert "jev-1" not in html
+    assert "审阅简报" in html
+    assert "L5 知识确认" in html
+    assert "<!-- include:" not in html

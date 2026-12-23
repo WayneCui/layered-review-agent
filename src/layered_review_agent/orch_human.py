@@ -53,7 +53,10 @@ def update_spec(orch, card_id: str, acceptance_criteria: str) -> dict[str, Any]:
         if not intent.aligned:
             note += " (misaligned)"
         orch.repo.log_event(card_id, "intent_rerun", note)
-    return orch.repo.get_card(card_id)  # type: ignore[return-value]
+    card = orch.repo.get_card(card_id)
+    if card is None:
+        raise KeyError(card_id)
+    return card
 
 def update_release_context(
     orch,

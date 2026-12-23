@@ -75,8 +75,15 @@ layered-review-agent serve --repo . --no-import
 ```bash
 uv sync --extra dev
 uv run ruff check src tests scripts
+uv run mypy
 uv run pytest -q
 ```
+
+GitHub Actions 在 `main` 的 push 和 pull request 上跑同一组命令，并另开一个 job 跑看板验证、上传四张截图。
+
+## 看板功能地图
+
+改看板或按用户说法找控件时，先查 `layered_review_agent.web.feature_map`。`定位图`、`重审`、`L5` 这类叫法都能解析到唯一功能；图上的按钮文案必须还能在页面里找到。
 
 ## 看板验证
 
@@ -88,7 +95,7 @@ uv run playwright install chromium
 uv run python scripts/verify_board.py
 ```
 
-脚本会在空闲端口拉起独立看板，绑定固定样例仓，走完导入 → Run → 待人工 → 填回滚 → Done，并把截图写到 `artifacts/board-verify/`。它不会占用或改绑 8765 上已有的进程。
+脚本会在空闲端口拉起独立看板，绑定固定样例仓，走完导入 → Run → 待人工 → 填回滚 → Done，并把截图写到 `artifacts/board-verify/`。它不会占用或改绑 8765 上已有的进程。找控件时先查功能地图。
 
 ## 配置
 

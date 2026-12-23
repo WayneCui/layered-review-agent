@@ -251,10 +251,8 @@ def _entries(
                     )
                 )
 
-    for row in extras:
-        if row is None:
-            continue
-        add(row)
+    for anchor in extras:
+        add(anchor)
 
     found.sort(key=lambda e: (not e.in_diff, e.path, e.symbol))
     return _cap_by_path(found, _MAX_ENTRY_PATHS)
