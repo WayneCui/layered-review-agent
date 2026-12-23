@@ -189,6 +189,15 @@ header {
   font-size: 12px; border: 1px solid #d6d3d1; border-radius: 6px;
   padding: 6px 8px; background: #fff; color: #44403c;
 }
+.stack-label {
+  display: flex; flex-direction: column; gap: 4px;
+  margin: 8px 0; font-size: 12px; color: #57534e;
+}
+.release-context textarea {
+  width: 100%; min-height: 64px; resize: vertical; font-family: inherit;
+  font-size: 12px; border: 1px solid #d6d3d1; border-radius: 6px;
+  padding: 6px 8px; background: #fff; color: #44403c;
+}
 .spec-actions {
   display: flex; align-items: center; gap: 8px; margin-top: 6px; flex-wrap: wrap;
 }

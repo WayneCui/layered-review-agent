@@ -14,3 +14,4 @@ config/agent.yaml
 dist/
 build/
 uv.lock
+artifacts/

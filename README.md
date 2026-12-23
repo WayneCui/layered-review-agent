@@ -74,9 +74,21 @@ layered-review-agent serve --repo . --no-import
 
 ```bash
 uv sync --extra dev
-uv run ruff check src tests
+uv run ruff check src tests scripts
 uv run pytest -q
 ```
+
+## 看板验证
+
+改看板 UI 或静态资源后必须重跑，并附上下面四张图：Inbox、审阅简报、变更定位图、L5。
+
+```bash
+uv sync --extra dev
+uv run playwright install chromium
+uv run python scripts/verify_board.py
+```
+
+脚本会在空闲端口拉起独立看板，绑定固定样例仓，走完导入 → Run → 待人工 → 填回滚 → Done，并把截图写到 `artifacts/board-verify/`。它不会占用或改绑 8765 上已有的进程。
 
 ## 配置
 
