@@ -368,6 +368,12 @@ def test_import_rejects_release_context_fields(tmp_path: Path, git_repo: Path):
     assert r.status_code == 422
 
 
+def test_confirm_intent_is_unknown_action(orch: Orchestrator, git_repo: Path):
+    card = orch.import_card(repo_path=str(git_repo), mode="dirty")
+    with pytest.raises(ValueError, match="unknown action: confirm_intent"):
+        orch.advance(card["id"], "confirm_intent")
+
+
 def test_knowledge_ok_requires_rollback_via_api(tmp_path: Path, git_repo: Path):
     cfg = AgentConfig(
         data_dir=tmp_path / "data",

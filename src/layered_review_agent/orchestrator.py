@@ -46,6 +46,7 @@ from layered_review_agent.orch_pipeline import (
 from layered_review_agent.pipeline.card_stack import validate_link
 from layered_review_agent.pipeline.jev import build_jev
 from layered_review_agent.pipeline.jev.client import JevClient
+from layered_review_agent.soft_fail import attempt, call_or_default
 from layered_review_agent.state import machine as st
 
 _TITLE_MAX = 72
@@ -117,16 +118,16 @@ class Orchestrator:
         diff = collect_diff(
             repo_path, mode=mode, base_ref=base_ref, head_ref=head_ref
         )
-        try:
-            scope = collect_change_scope(
+        scope = call_or_default(
+            lambda: collect_change_scope(
                 repo_path, mode=mode, base_ref=base_ref, head_ref=head_ref
-            ).to_dict()
-        except Exception as exc:  # noqa: BLE001
-            scope = {
+            ).to_dict(),
+            lambda exc: {
                 "skipped": True,
                 "reason": "scope_failed",
                 "error": str(exc)[:200],
-            }
+            },
+        )
         with self._lock:
             card = self.repo.create_card(
                 repo_path=str(diff.repo_path),
@@ -261,10 +262,12 @@ class Orchestrator:
             futs = {pool.submit(_one, cid): cid for cid in card_ids}
             for fut in as_completed(futs):
                 cid = futs[fut]
-                try:
-                    results.append(fut.result())
-                except Exception as exc:  # noqa: BLE001
-                    errors.append({"card_id": cid, "error": str(exc)})
+                card, run_error = attempt(fut.result)
+                if run_error is not None:
+                    errors.append({"card_id": cid, "error": str(run_error)})
+                else:
+                    assert card is not None
+                    results.append(card)
         return {"cards": results, "errors": errors}
 
     def get_diff(self, card_id: str) -> dict[str, Any]:

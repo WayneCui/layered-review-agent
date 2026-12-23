@@ -16,6 +16,7 @@ from layered_review_agent.git_source.search import list_matching_files
 from layered_review_agent.pipeline import path_kind
 from layered_review_agent.pipeline.mech_scan import MechFindings
 from layered_review_agent.pipeline.path_kind import KIND_ZH
+from layered_review_agent.soft_fail import call_or_default
 
 _MAX_ENTRY_PATHS = 8
 _MAX_MID_SEEDS = 6
@@ -122,10 +123,10 @@ def find_entry_anchors(
     patch = diff.patch or ""
     blobs = by_file if by_file is not None else file_patches(patch)
     hunks = first_hunk if first_hunk is not None else first_hunk_ids(patch)
-    try:
-        return _entries(diff, mech, paths, blobs, hunks)
-    except Exception:  # noqa: BLE001 — map/guide must not block
-        return []
+    return call_or_default(
+        lambda: _entries(diff, mech, paths, blobs, hunks),
+        lambda _exc: [],
+    )
 
 
 def _entries(

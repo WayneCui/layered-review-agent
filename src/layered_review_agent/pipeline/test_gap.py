@@ -12,6 +12,7 @@ from typing import Any
 
 from layered_review_agent.git_source.diff import DiffSummary, extract_added_symbols
 from layered_review_agent.git_source.search import list_matching_files
+from layered_review_agent.soft_fail import call_or_default
 
 _MAX = 12
 _TEST_PATH = re.compile(
@@ -67,10 +68,12 @@ class TestGapScan:
 
 def build_test_gaps(diff: DiffSummary) -> TestGapScan:
     """Never raises."""
-    try:
-        return _build(diff)
-    except Exception as exc:  # noqa: BLE001
-        return TestGapScan(skipped=True, reason="build_failed", error=str(exc)[:200])
+    return call_or_default(
+        lambda: _build(diff),
+        lambda exc: TestGapScan(
+            skipped=True, reason="build_failed", error=str(exc)[:200]
+        ),
+    )
 
 
 def _build(diff: DiffSummary) -> TestGapScan:

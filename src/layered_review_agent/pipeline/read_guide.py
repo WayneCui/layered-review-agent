@@ -23,6 +23,7 @@ from layered_review_agent.pipeline.path_kind import (
     is_test_path,
 )
 from layered_review_agent.pipeline.path_kind import role as path_role
+from layered_review_agent.soft_fail import call_or_default
 
 _MAX_ORDER = 12
 _MAX_SYMBOLS = 3
@@ -68,10 +69,12 @@ class ReadGuide:
 
 def build_read_guide(diff: DiffSummary, mech: MechFindings) -> ReadGuide:
     """Never raises."""
-    try:
-        return _build(diff, mech)
-    except Exception as exc:  # noqa: BLE001 — must not block L4
-        return ReadGuide(skipped=True, reason="build_failed", error=str(exc)[:200])
+    return call_or_default(
+        lambda: _build(diff, mech),
+        lambda exc: ReadGuide(
+            skipped=True, reason="build_failed", error=str(exc)[:200]
+        ),
+    )
 
 
 def _build(diff: DiffSummary, mech: MechFindings) -> ReadGuide:

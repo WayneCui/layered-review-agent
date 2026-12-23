@@ -18,6 +18,7 @@ from layered_review_agent.git_source.hunks import (
 from layered_review_agent.llm.client import LlmClient
 from layered_review_agent.pipeline.plantuml import render_png
 from layered_review_agent.pipeline.read_guide import is_doc_path, is_test_path
+from layered_review_agent.soft_fail import call_or_default
 
 SYSTEM = (
     "You produce a diff-scoped code sequence for human code review. "
@@ -204,8 +205,8 @@ def build_code_view(
             evidence=[e.to_dict() for e in evidence],
             hunks=hunk_dicts,
         )
-    try:
-        return _build(
+    return call_or_default(
+        lambda: _build(
             diff,
             llm,
             evidence=evidence,
@@ -214,15 +215,15 @@ def build_code_view(
             reason=reason,
             render_dir=render_dir,
             card_id=card_id,
-        )
-    except Exception as exc:  # noqa: BLE001 — diagram must not block review
-        return CodeView(
+        ),
+        lambda exc: CodeView(
             skipped=True,
             reason="build_failed",
             evidence=[e.to_dict() for e in evidence],
             hunks=hunk_dicts,
             error=str(exc)[:500],
-        )
+        ),
+    )
 
 
 def _build(

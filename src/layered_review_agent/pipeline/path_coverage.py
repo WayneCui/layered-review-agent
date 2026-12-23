@@ -9,6 +9,7 @@ from typing import Any
 from layered_review_agent.git_source.diff import DiffSummary
 from layered_review_agent.git_source.hunks import DiffHunk, parse_hunks
 from layered_review_agent.git_source.search import list_matching_files
+from layered_review_agent.soft_fail import call_or_default
 
 _TEST_PATH = re.compile(
     r"(^|/)(tests?|__tests__|spec)(/|$)|_test\.\w+$|\.spec\.\w+$|\.test\.\w+$",
@@ -34,10 +35,10 @@ TRUST = {
 
 def attach_path_coverage(packet: dict[str, Any], diff: DiffSummary) -> dict[str, Any]:
     """Fill ``path_coverage`` + ``trust``. Never raises."""
-    try:
-        packet["path_coverage"] = _cover(packet, diff)
-    except Exception:  # noqa: BLE001
-        packet["path_coverage"] = []
+    packet["path_coverage"] = call_or_default(
+        lambda: _cover(packet, diff),
+        lambda _exc: [],
+    )
     packet["trust"] = dict(TRUST)
     return packet
 

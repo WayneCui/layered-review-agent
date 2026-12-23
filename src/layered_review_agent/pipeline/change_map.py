@@ -19,6 +19,7 @@ from layered_review_agent.pipeline.read_guide import (
     is_doc_path,
     is_test_path,
 )
+from layered_review_agent.soft_fail import call_or_default
 
 _MAX_CHANGED = 8
 _MAX_UP = 6
@@ -70,10 +71,12 @@ def build_change_map(
     entries: list[EntryAnchor] | list[dict[str, Any]] | None = None,
 ) -> ChangeMap:
     """Never raises."""
-    try:
-        return _build(diff, mech, entries)
-    except Exception as exc:  # noqa: BLE001 — must not block L4
-        return ChangeMap(skipped=True, reason="build_failed", error=str(exc)[:200])
+    return call_or_default(
+        lambda: _build(diff, mech, entries),
+        lambda exc: ChangeMap(
+            skipped=True, reason="build_failed", error=str(exc)[:200]
+        ),
+    )
 
 
 def _build(

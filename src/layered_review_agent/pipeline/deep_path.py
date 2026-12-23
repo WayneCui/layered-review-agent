@@ -34,6 +34,7 @@ from layered_review_agent.pipeline.user_blast import (
     build_mechanical_user_blast,
     merge_user_blast,
 )
+from layered_review_agent.soft_fail import attempt
 
 _LOG = logging.getLogger(__name__)
 _PACKET_PATCH_CAP = 80_000
@@ -140,10 +141,9 @@ def build_attention_packet(
             sev = j.get("severity") or "warning"
             lines.append(f"- [{sev}] {j['text']}")
         user += "\n\n" + "\n".join(lines)
-    try:
-        raw = _complete_packet_json(llm, user)
-    except Exception as exc:  # noqa: BLE001 — packet LLM must not stick the card in L4
-        _LOG.warning("attention packet LLM failed: %s", exc)
+    raw, packet_error = attempt(lambda: _complete_packet_json(llm, user))
+    if packet_error is not None:
+        _LOG.warning("attention packet LLM failed: %s", packet_error)
         return fallback_attention_packet(
             diff,
             intent=intent,
@@ -151,7 +151,7 @@ def build_attention_packet(
             mech=mech,
             omitted=omitted,
             gate_warnings=gate_warnings,
-            error=str(exc),
+            error=str(packet_error),
             hunks=hunks,
             repo_rules=repo_rules,
             previous_judges=previous_judges,

@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from layered_review_agent.git_source.diff import DiffSummary
+from layered_review_agent.soft_fail import call_or_default
 
 _TEST_PATH = re.compile(
     r"(^|/)(tests?|__tests__|spec)(/|$)|_test\.\w+$|\.spec\.\w+$|\.test\.\w+$",
@@ -74,10 +75,12 @@ def build_volume_hint(
     patch_threshold: int = 80_000,
 ) -> VolumeHint:
     """Never raises. Suggests logical-step re-import scopes, not LOC splits."""
-    try:
-        return _build(diff, loc_threshold, patch_threshold)
-    except Exception as exc:  # noqa: BLE001
-        return VolumeHint(skipped=True, reason="build_failed", error=str(exc)[:200])
+    return call_or_default(
+        lambda: _build(diff, loc_threshold, patch_threshold),
+        lambda exc: VolumeHint(
+            skipped=True, reason="build_failed", error=str(exc)[:200]
+        ),
+    )
 
 
 def _build(diff: DiffSummary, loc_threshold: int, patch_threshold: int) -> VolumeHint:

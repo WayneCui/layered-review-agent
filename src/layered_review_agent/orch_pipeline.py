@@ -26,6 +26,7 @@ from layered_review_agent.pipeline.repo_rules import RepoRules, load_repo_rules
 from layered_review_agent.pipeline.risk import RiskResult, classify_risk
 from layered_review_agent.pipeline.test_gap import build_test_gaps
 from layered_review_agent.pipeline.volume_hint import build_volume_hint
+from layered_review_agent.soft_fail import call_or_default
 from layered_review_agent.state import machine as st
 
 
@@ -232,8 +233,8 @@ def store_code_view(
     critical_path: list[str],
 ) -> dict[str, Any]:
     assert orch.llm is not None
-    try:
-        view = build_code_view(
+    payload = call_or_default(
+        lambda: build_code_view(
             diff,
             orch.llm,
             risk_tier=risk_tier,
@@ -245,14 +246,13 @@ def store_code_view(
                 else None
             ),
             card_id=card["id"],
-        )
-        payload = view.to_dict()
-    except Exception as exc:  # noqa: BLE001 — never block L4 on diagrams
-        payload = {
+        ).to_dict(),
+        lambda exc: {
             "skipped": True,
             "reason": "build_failed",
             "error": str(exc)[:500],
-        }
+        },
+    )
     orch.repo.add_artifact(card["id"], "code_sequence", payload)
     return payload
 
@@ -286,39 +286,37 @@ def store_mech(orch, card: dict[str, Any], diff: DiffSummary) -> MechFindings:
     return mech
 
 def change_scope(orch, card: dict[str, Any]) -> dict[str, Any]:
-    try:
-        return collect_change_scope(
+    return call_or_default(
+        lambda: collect_change_scope(
             card["repo_path"],
             mode=card["mode"],
             base_ref=card["base_ref"] if card["mode"] == "branch" else None,
             head_ref=card["head_ref"] if card["mode"] == "branch" else "HEAD",
-        ).to_dict()
-    except Exception as exc:  # noqa: BLE001 — never block import/run
-        return {
+        ).to_dict(),
+        lambda exc: {
             "skipped": True,
             "reason": "scope_failed",
             "error": str(exc)[:200],
-        }
+        },
+    )
 
 def repo_rules(orch, diff: DiffSummary) -> RepoRules:
-    try:
-        return load_repo_rules(
-            diff, extra_paths=orch.config.repo_rule_paths
-        )
-    except Exception as exc:  # noqa: BLE001
-        return RepoRules(
+    return call_or_default(
+        lambda: load_repo_rules(diff, extra_paths=orch.config.repo_rule_paths),
+        lambda exc: RepoRules(
             skipped=True, reason="load_failed", error=str(exc)[:200]
-        )
+        ),
+    )
 
 def safe_extra(build: Callable[[], dict[str, Any]]) -> dict[str, Any]:
-    try:
-        return build()
-    except Exception as exc:  # noqa: BLE001
-        return {
+    return call_or_default(
+        build,
+        lambda exc: {
             "skipped": True,
             "reason": "build_failed",
             "error": str(exc)[:200],
-        }
+        },
+    )
 
 def retry_code_view(orch, card_id: str) -> dict[str, Any]:
     """Rebuild code_sequence only. Does not move the card."""

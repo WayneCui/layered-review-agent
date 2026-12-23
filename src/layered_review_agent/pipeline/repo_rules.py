@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from layered_review_agent.git_source.diff import DiffSummary
+from layered_review_agent.soft_fail import attempt
 
 _MAX_FILE = 80_000
 _MAX_CLAUSES = 12
@@ -223,10 +224,14 @@ def load_repo_rules(
     if not repo.is_dir():
         return RepoRules(skipped=True, reason="repo_missing")
     stems = _stems(list(diff.files or []))
-    try:
-        paths = _candidate_paths(repo, list(extra_paths or []))
-    except Exception as exc:  # noqa: BLE001
-        return RepoRules(skipped=True, reason="list_failed", error=str(exc)[:200])
+    paths, list_error = attempt(
+        lambda: _candidate_paths(repo, list(extra_paths or []))
+    )
+    if list_error is not None:
+        return RepoRules(
+            skipped=True, reason="list_failed", error=str(list_error)[:200]
+        )
+    assert paths is not None
     if not paths:
         return RepoRules(notes=["未发现 AGENTS.md / ARCHITECTURE.md 等仓规文件。"])
 

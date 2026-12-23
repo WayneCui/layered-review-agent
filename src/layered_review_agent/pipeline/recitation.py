@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from layered_review_agent.llm.client import LlmClient
+from layered_review_agent.soft_fail import call_or_default
 
 STATUSES = ("covered", "partial", "unanswered")
 
@@ -81,7 +82,7 @@ def organize_recitation(
                 for q in qs
             ],
         )
-    try:
+    def _from_llm() -> RecitationResult:
         raw = llm.complete_json(SYSTEM, _user_prompt(qs, text, title))
         answers = _sanitize_answers(qs, raw.get("answers") or [])
         summary = str(raw.get("summary") or "").strip() or _fallback_summary(answers)
@@ -92,7 +93,8 @@ def organize_recitation(
             summary=summary,
             all_covered=bool(answers) and all(a["status"] == "covered" for a in answers),
         )
-    except Exception as exc:  # noqa: BLE001 — keep the transcript
+
+    def _from_heuristic(exc: BaseException) -> RecitationResult:
         answers = _heuristic_answers(qs, text)
         return RecitationResult(
             transcript=text,
@@ -102,6 +104,8 @@ def organize_recitation(
             all_covered=bool(answers) and all(a["status"] == "covered" for a in answers),
             error=str(exc)[:500],
         )
+
+    return call_or_default(_from_llm, _from_heuristic)
 
 
 def _user_prompt(questions: list[str], transcript: str, title: str) -> str:

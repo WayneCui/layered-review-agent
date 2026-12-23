@@ -115,24 +115,11 @@ def rerun_l4(orch, card_id: str) -> dict[str, Any]:
     return orch.run_until_pause(card_id)
 
 def advance(orch, card_id: str, action: str, note: str = "") -> dict[str, Any]:
-    """Human actions: confirm_intent | finish_review | knowledge_ok | knowledge_fail."""
+    """Human actions: finish_review | knowledge_ok | knowledge_fail."""
     card = orch.repo.get_card(card_id)
     if card is None:
         raise KeyError(card_id)
     status = card["status"]
-
-    if action == "confirm_intent":
-        if status == st.WAITING_HUMAN:
-            # resume to risk if paused for intent — normally intent blocks
-            orch.repo.add_artifact(
-                card_id,
-                "human_decision",
-                {"action": action, "note": note},
-            )
-            return orch.repo.transition(
-                card_id, st.L3_RISK, message=note or "human confirmed intent"
-            )
-        raise ValueError(f"confirm_intent not valid in status {status}")
 
     if action == "finish_review":
         if status != st.WAITING_HUMAN:

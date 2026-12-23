@@ -11,6 +11,7 @@ from typing import Any
 
 from layered_review_agent.git_source.diff import DiffSummary
 from layered_review_agent.git_source.hunks import parse_hunks
+from layered_review_agent.soft_fail import call_or_default
 
 _MAX_ITEMS = 20
 
@@ -81,10 +82,12 @@ class ContractScan:
 
 def build_contracts(diff: DiffSummary) -> ContractScan:
     """Never raises."""
-    try:
-        return _build(diff)
-    except Exception as exc:  # noqa: BLE001
-        return ContractScan(skipped=True, reason="build_failed", error=str(exc)[:200])
+    return call_or_default(
+        lambda: _build(diff),
+        lambda exc: ContractScan(
+            skipped=True, reason="build_failed", error=str(exc)[:200]
+        ),
+    )
 
 
 def _build(diff: DiffSummary) -> ContractScan:

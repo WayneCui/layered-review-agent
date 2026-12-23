@@ -40,9 +40,12 @@ COLUMN_LABELS: dict[str, str] = {
 ALLOWED_TRANSITIONS: dict[str, frozenset[str]] = {
     INBOX: frozenset({L1_GATE, BLOCKED}),
     L1_GATE: frozenset({L2_INTENT, BLOCKED}),
-    L2_INTENT: frozenset({L3_RISK, WAITING_HUMAN, BLOCKED}),
+    # Intent gaps stay on the card and go to L3; they do not pause for a human.
+    L2_INTENT: frozenset({L3_RISK, BLOCKED}),
+    # Done is only R0 from L3, or a human confirm at L5.
+    # L4 must stop at waiting_human or skim into L5.
     L3_RISK: frozenset({L4_REVIEW, DONE, BLOCKED}),
-    L4_REVIEW: frozenset({WAITING_HUMAN, L5_KNOWLEDGE, DONE, BLOCKED}),
+    L4_REVIEW: frozenset({WAITING_HUMAN, L5_KNOWLEDGE, BLOCKED}),
     WAITING_HUMAN: frozenset({L5_KNOWLEDGE, L4_REVIEW, BLOCKED}),
     L5_KNOWLEDGE: frozenset({DONE, BLOCKED}),
     DONE: frozenset(),

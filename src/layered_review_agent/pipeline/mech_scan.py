@@ -15,6 +15,7 @@ from layered_review_agent.git_source.search import (
     definition_pattern,
     list_matching_files,
 )
+from layered_review_agent.soft_fail import call_or_default
 
 _CALL = re.compile(
     r"^\+(?!\+\+).*(?<![\w.])([A-Za-z_][A-Za-z0-9_]{2,})\s*\(",
@@ -180,13 +181,13 @@ class MechFindings:
 
 def run_mech_scan(diff: DiffSummary) -> MechFindings:
     """Never raises: empty lists + notes on failure."""
-    try:
-        return _scan(diff)
-    except Exception as exc:  # noqa: BLE001
-        return MechFindings(
+    return call_or_default(
+        lambda: _scan(diff),
+        lambda exc: MechFindings(
             duplicate_helpers=[],
             notes=[f"机械扫描失败：{str(exc)[:200]}"],
-        )
+        ),
+    )
 
 
 def _scan(diff: DiffSummary) -> MechFindings:

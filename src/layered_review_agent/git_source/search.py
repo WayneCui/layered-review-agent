@@ -6,6 +6,8 @@ import re
 import subprocess
 from pathlib import Path
 
+from layered_review_agent.soft_fail import call_or_default
+
 _TIMEOUT = 5.0
 _MAX_FILES = 40
 
@@ -20,10 +22,10 @@ def list_matching_files(
     if not repo or not pattern:
         return []
     root = Path(repo)
-    try:
-        raw = _rg(root, pattern) or _git_grep(root, pattern)
-    except Exception:  # noqa: BLE001 — scan must not block review
-        return []
+    raw = call_or_default(
+        lambda: _rg(root, pattern) or _git_grep(root, pattern),
+        lambda _exc: [],
+    )
     out: list[str] = []
     seen: set[str] = set()
     for line in raw:

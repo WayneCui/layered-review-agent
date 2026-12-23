@@ -5,13 +5,14 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from layered_review_agent.pipeline.jev.client import JevClient, JevError
+from layered_review_agent.pipeline.jev.client import JevClient
 from layered_review_agent.pipeline.jev.questions import still_present_question
 from layered_review_agent.pipeline.judge import (
     _MAX_JUDGE,
     normalize_items,
     normalize_text,
 )
+from layered_review_agent.soft_fail import attempt
 
 _LOG = logging.getLogger(__name__)
 
@@ -51,18 +52,13 @@ def refine_reconcile(
     for item in candidates:
         questions.update(still_present_question(item["id"], item["text"]))
 
-    try:
-        result = client.evaluate(state, questions)
-    except JevError as exc:
-        _LOG.warning("Jev rereview failed: %s", exc)
+    result, jev_error = attempt(lambda: client.evaluate(state, questions))
+    if jev_error is not None:
+        _LOG.warning("Jev rereview failed: %s", jev_error)
         meta["skip_reason"] = "jev_failed"
-        meta["error"] = str(exc)[:300]
+        meta["error"] = str(jev_error)[:300]
         return text_reconciled, meta
-    except Exception as exc:  # noqa: BLE001
-        _LOG.warning("Jev rereview unexpected: %s", exc)
-        meta["skip_reason"] = "jev_failed"
-        meta["error"] = str(exc)[:300]
-        return text_reconciled, meta
+    assert result is not None
 
     meta["used"] = True
     by_key = {normalize_text(i["text"]): dict(i) for i in text_reconciled}

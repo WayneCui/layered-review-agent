@@ -5,9 +5,10 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from layered_review_agent.pipeline.jev.client import JevClient, JevError
+from layered_review_agent.pipeline.jev.client import JevClient
 from layered_review_agent.pipeline.jev.questions import RISK_QUESTIONS
 from layered_review_agent.pipeline.risk import RiskResult
+from layered_review_agent.soft_fail import attempt
 
 _LOG = logging.getLogger(__name__)
 
@@ -100,28 +101,18 @@ def refine_risk(
         return merge_risk(
             mech, jev_tier=None, confidence=None, used=False, skip_reason="jev_skipped"
         )
-    try:
-        result = client.evaluate(state, RISK_QUESTIONS)
-    except JevError as exc:
-        _LOG.warning("Jev risk eval failed: %s", exc)
+    result, jev_error = attempt(lambda: client.evaluate(state, RISK_QUESTIONS))
+    if jev_error is not None:
+        _LOG.warning("Jev risk eval failed: %s", jev_error)
         return merge_risk(
             mech,
             jev_tier=None,
             confidence=None,
             used=False,
             skip_reason="jev_failed",
-            error=str(exc),
+            error=str(jev_error),
         )
-    except Exception as exc:  # noqa: BLE001 — never block L3
-        _LOG.warning("Jev risk eval unexpected: %s", exc)
-        return merge_risk(
-            mech,
-            jev_tier=None,
-            confidence=None,
-            used=False,
-            skip_reason="jev_failed",
-            error=str(exc),
-        )
+    assert result is not None
 
     raw_tier = result.choice("tier")
     jev_tier = raw_tier if raw_tier in _TIERS else None

@@ -5,9 +5,10 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from layered_review_agent.pipeline.jev.client import JevClient, JevError
+from layered_review_agent.pipeline.jev.client import JevClient
 from layered_review_agent.pipeline.jev.questions import judge_item_questions
 from layered_review_agent.pipeline.judge import normalize_items
+from layered_review_agent.soft_fail import attempt
 
 _LOG = logging.getLogger(__name__)
 
@@ -44,18 +45,13 @@ def filter_items(
     for item in normalized:
         questions.update(judge_item_questions(item["id"], item["text"]))
 
-    try:
-        result = client.evaluate(state, questions)
-    except JevError as exc:
-        _LOG.warning("Jev judge filter failed: %s", exc)
+    result, jev_error = attempt(lambda: client.evaluate(state, questions))
+    if jev_error is not None:
+        _LOG.warning("Jev judge filter failed: %s", jev_error)
         meta["skip_reason"] = "jev_failed"
-        meta["error"] = str(exc)[:300]
+        meta["error"] = str(jev_error)[:300]
         return normalized, meta
-    except Exception as exc:  # noqa: BLE001
-        _LOG.warning("Jev judge filter unexpected: %s", exc)
-        meta["skip_reason"] = "jev_failed"
-        meta["error"] = str(exc)[:300]
-        return normalized, meta
+    assert result is not None
 
     meta["used"] = True
     kept: list[dict[str, Any]] = []
